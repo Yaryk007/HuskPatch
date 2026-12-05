@@ -3,7 +3,7 @@ name: Build IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/keyflow-ipa-test]
     paths-ignore: ["**.md", "docs/**"]
 
 jobs:
