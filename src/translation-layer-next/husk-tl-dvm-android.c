@@ -702,7 +702,6 @@ static void log_pending(const char *where)
 /* ---- the view system's frame, drawn over whatever the app's GL drew (its own context, so the app's GL state is never touched) */
 
 bool tl_ui_frame_take(const uint8_t **px, int *w, int *h, bool *any);
-void tl_ui_frame_done(void);
 bool tl_ui_has_frame(void);
 
 typedef struct {
@@ -963,18 +962,25 @@ NAT(EN_swap)
 }
 /* the GL thread Husk drives GLSurfaceView from: there EGL10 answers for the context it made */
 static pthread_t g_render_thread;
-NAT(EN_readSurface)
-{
-    (void)self;
-    ret->j = 0;
-    ret->z = tl_egl_read_rgba(gl_buffer(a[2].l), a[0].i, a[1].i);
-    return true;
-}
-
 typedef struct { uint32_t width, height, stride; int32_t format; uint32_t flags; } surface_bitmap_info;
 int tl_AndroidBitmap_getInfo(void *env, void *bitmap, surface_bitmap_info *info);
 int tl_AndroidBitmap_lockPixels(void *env, void *bitmap, void **addr);
 int tl_AndroidBitmap_unlockPixels(void *env, void *bitmap);
+
+NAT(EN_readSurfaceBitmap)
+{
+    (void)self;
+    surface_bitmap_info info;
+    jobj *bitmap = a[0].l;
+    void *pixels = NULL;
+    ret->j = 0;
+    if (bitmap && !tl_AndroidBitmap_getInfo(NULL, bitmap, &info) && info.format == 1 &&
+        info.stride == info.width * 4 && !tl_AndroidBitmap_lockPixels(NULL, bitmap, &pixels)) {
+        ret->z = tl_egl_read_rgba_ordered(pixels, (int)info.width, (int)info.height, true);
+        tl_AndroidBitmap_unlockPixels(NULL, bitmap);
+    }
+    return true;
+}
 
 NAT(EN_updateExternalTexture)
 {
@@ -996,7 +1002,7 @@ static const struct { const char *name, *sig; dvm_native_fn fn; } k_eglnative[] 
     { "createContext", "(IJ)J", EN_createContext }, { "destroyContext", "(J)V", EN_destroyContext },
     { "createSurface", "(II)J", EN_createSurface }, { "destroySurface", "(J)V", EN_destroySurface },
     { "makeCurrent", "(JJ)Z", EN_makeCurrent }, { "swap", "(JJIIII)Z", EN_swap },
-    { "readSurface", "(IILjava/nio/ByteBuffer;)Z", EN_readSurface },
+    { "readSurfaceBitmap", "(Landroid/graphics/Bitmap;)Z", EN_readSurfaceBitmap },
     { "updateExternalTexture", "(ILandroid/graphics/Bitmap;)Z", EN_updateExternalTexture },
     { "isRenderThread", "()Z", EN_isRenderThread }, { "hide", "()V", EN_hide },
     { NULL, NULL, NULL },
@@ -1152,7 +1158,6 @@ static void *gl_main(void *arg)
             makeCurrent(dpy, surf, surf, ui);
             if (any) ov_upload(&ov, px, fw, fh);
             else ov.tw = ov.th = 0;
-            tl_ui_frame_done();
         }
         if (app) {
             makeCurrent(dpy, surf, surf, app);

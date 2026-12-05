@@ -3,6 +3,34 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+enum TLAppAppearance: String, CaseIterable {
+    static let key = "husk.tl.appAppearance"
+    case android = "Android"
+    case liquid = "Liquid Glass"
+    case frosted = "Frosted Glass"
+
+    var usesNativeChrome: Bool { self != .android }
+}
+
+extension View {
+    @ViewBuilder
+    func tlAppSurface(_ appearance: TLAppAppearance, fallback: Color, radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        switch appearance {
+        case .android:
+            background(fallback, in: shape)
+        case .liquid:
+            if #available(iOS 26, *) {
+                glassEffect(.regular, in: shape)
+            } else {
+                background(.regularMaterial, in: shape)
+            }
+        case .frosted:
+            background(.regularMaterial, in: shape)
+        }
+    }
+}
+
 /// HuskPatch: Settings › Testing. Three tabs:
 ///
 /// - M3E: every Material 3 Expressive component HuskPatch draws with (ExpressiveUI's), in the current palette, and the
@@ -413,6 +441,7 @@ private struct TranslationLayerTests: View {
     @ObservedObject private var jit = JITCoordinator.shared
     @ObservedObject private var shell = AndroidShellState.shared
     @State private var installer: AndroidPackageInstaller.Stage?
+    @AppStorage(TLAppAppearance.key) private var appearance = TLAppAppearance.android
 
     private var engineState: String {
         switch husk_unity_state() {
@@ -431,6 +460,22 @@ private struct TranslationLayerTests: View {
     }
 
     var body: some View {
+        TestCard(title: "App appearance", caption: "Preview iOS materials on HuskPatch’s app bar, window controls and status bar.") {
+            Picker("Style", selection: $appearance) {
+                ForEach(TLAppAppearance.allCases, id: \.self) { style in
+                    Text(style.rawValue).tag(style)
+                }
+            }
+            .pickerStyle(.menu)
+            Label("App bar preview", systemImage: "macwindow")
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .tlAppSurface(appearance, fallback: Color(uiColor: Material3.surface), radius: 18)
+                .background {
+                    RoundedRectangle(cornerRadius: 18).fill(Color(uiColor: Material3.primary).opacity(0.25))
+                }
+        }
         TimelineView(.periodic(from: .now, by: 2)) { _ in
             VStack(spacing: 0) {
                 TestCard(title: "Install an APK", caption: "An .apk, or a bundle (.apks, .xapk, .apkm), with Android's package installer") {

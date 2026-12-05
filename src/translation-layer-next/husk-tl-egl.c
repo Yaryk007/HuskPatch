@@ -282,7 +282,7 @@ static bool comp_surface(EGLSurface s)
     pthread_mutex_unlock(&g_tex_lock);
     return r;
 }
-bool tl_egl_read_rgba(void *pixels, int width, int height)
+bool tl_egl_read_rgba_ordered(void *pixels, int width, int height, bool top_first)
 {
     if (!E.ready || !a_glReadPixels || !pixels || width <= 0 || height <= 0 ||
         !a_eglGetCurrentSurface(0x305A /* EGL_READ */)) return false;
@@ -303,12 +303,38 @@ bool tl_egl_read_rgba(void *pixels, int width, int height)
         a_glGetIntegerv(pack[i], &saved[i]);
         a_glPixelStorei(pack[i], i == 0 ? 1 : 0);
     }
+    /* A previous guest readback can leave this ANGLE pack state enabled. Always choose our row order explicitly. */
+    const char *extensions = getString ? (const char *)getString(0x1F03 /* GL_EXTENSIONS */) : NULL;
+    bool pack_reverse = extensions && strstr(extensions, "GL_ANGLE_pack_reverse_row_order");
+    int previous_reverse = 0;
+    if (pack_reverse) {
+        a_glGetIntegerv(0x93A4 /* GL_PACK_REVERSE_ROW_ORDER_ANGLE */, &previous_reverse);
+        a_glPixelStorei(0x93A4, top_first);
+    }
     a_glBindFramebuffer(target, 0);
     a_glReadPixels(0, 0, width, height, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, pixels);
     a_glBindFramebuffer(target, (unsigned)fb);
+    if (pack_reverse) a_glPixelStorei(0x93A4, previous_reverse);
     for (int i = 0; i < count; i++) a_glPixelStorei(pack[i], saved[i]);
     if (es3 && bindBuffer) bindBuffer(0x88EB, (unsigned)pbo);
+    if (top_first && !pack_reverse) {
+        uint32_t *rgba = pixels;
+        for (int y = 0; y < height / 2; y++) {
+            uint32_t *top = rgba + (size_t)y * width;
+            uint32_t *bottom = rgba + (size_t)(height - 1 - y) * width;
+            for (int x = 0; x < width; x++) {
+                uint32_t pixel = top[x];
+                top[x] = bottom[x];
+                bottom[x] = pixel;
+            }
+        }
+    }
     return true;
+}
+
+bool tl_egl_read_rgba(void *pixels, int width, int height)
+{
+    return tl_egl_read_rgba_ordered(pixels, width, height, false);
 }
 
 /* ANGLE/Metal exposes no external texture target. Java apps sample their SurfaceTexture frames as 2D textures. */
