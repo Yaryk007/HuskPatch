@@ -171,7 +171,7 @@ public final class ViewRoot implements ViewParent {
     public int windowY() { return mY; }
     public KeyEvent.DispatcherState keyDispatcherState() { return mKeyState; }
     public void keepScreenOn(boolean on) {}
-    public void invalidate() { scheduleFrame(); }
+    public void invalidate() { if (!mInLayout) scheduleFrame(); }
     public void invalidateFromAnyThread() { if (Looper.myLooper() == Looper.getMainLooper()) scheduleFrame(); else mainHandler().post(ViewRoot::scheduleFrame); }
     public void requestLayout() { mLayoutRequested = true; scheduleFrame(); }
     public void requestApplyInsets() { mInsetsDirty = true; mLayoutRequested = true; scheduleFrame(); }
@@ -237,8 +237,15 @@ public final class ViewRoot implements ViewParent {
     private static void doFrame() {
         sScheduled = false;
         ArrayList<ViewRoot> roots = new ArrayList<>(sRoots);
-        for (ViewRoot r : roots) if (!r.mRemoved) r.performLayout();
-        for (ViewRoot r : roots) if (!r.mRemoved && r.mObserver.dispatchOnPreDraw()) { scheduleFrame(); }
+        for (ViewRoot r : roots) {
+            if (r.mRemoved) continue;
+            r.performLayout();
+            // Compose dialogs can change their window dimensions during measurement.
+            if (r.mInsetsDirty || r.mLayoutRequested) r.performLayout();
+        }
+        boolean canceled = false;
+        for (ViewRoot r : roots) if (!r.mRemoved) canceled |= r.mObserver.dispatchOnPreDraw();
+        if (canceled) { scheduleFrame(); return; }
         drawAll(roots);
         for (ViewRoot r : roots) if (!r.mRemoved) r.mObserver.dispatchOnDraw();
     }

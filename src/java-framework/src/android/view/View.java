@@ -882,23 +882,23 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
     public final void measure(int ws, int hs) {
         boolean force = (mPrivateFlags & PFLAG_FORCE_LAYOUT) != 0;
         boolean changed = ws != mOldWidthSpec || hs != mOldHeightSpec;
+        mOldWidthSpec = ws; mOldHeightSpec = hs;
         if (force || changed) {
             // layout params resolve start/end against the direction, as Android does before measuring (ConstraintLayout's need it)
             if (mLayoutParams != null) mLayoutParams.resolveLayoutDirection(getLayoutDirection());
             onMeasure(ws, hs);
             mPrivateFlags |= PFLAG_LAYOUT_REQUIRED;
         }
-        mOldWidthSpec = ws; mOldHeightSpec = hs;
     }
     public void layout(int l, int t, int r, int b) {
         int ol = mLeft, ot = mTop, or = mRight, ob = mBottom;
+        boolean layoutRequired = (mPrivateFlags & PFLAG_LAYOUT_REQUIRED) != 0;
+        mPrivateFlags &= ~(PFLAG_LAYOUT_REQUIRED | PFLAG_FORCE_LAYOUT);
         boolean changed = setFrame(l, t, r, b);
-        if (changed || (mPrivateFlags & PFLAG_LAYOUT_REQUIRED) != 0) {
+        if (changed || layoutRequired) {
             onLayout(changed, l, t, r, b);
-            mPrivateFlags &= ~PFLAG_LAYOUT_REQUIRED;
             if (mOnLayoutChange != null) for (OnLayoutChangeListener li : new ArrayList<>(mOnLayoutChange)) li.onLayoutChange(this, l, t, r, b, ol, ot, or, ob);
         }
-        mPrivateFlags &= ~PFLAG_FORCE_LAYOUT;
     }
     protected boolean setFrame(int l, int t, int r, int b) {
         if (mLeft == l && mRight == r && mTop == t && mBottom == b) return false;
@@ -916,7 +916,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
         mPrivateFlags |= PFLAG_FORCE_LAYOUT;
         mOldWidthSpec = Integer.MIN_VALUE;
         if (mParent != null && !mParent.isLayoutRequested()) mParent.requestLayout();
-        else if (mParent == null && mRoot != null) mRoot.requestLayout();
+        else if (mRoot != null && (mParent == null || mRoot.isInLayout())) mRoot.requestLayout();
     }
     public void forceLayout() { mPrivateFlags |= PFLAG_FORCE_LAYOUT; mOldWidthSpec = Integer.MIN_VALUE; }
     public void addOnLayoutChangeListener(OnLayoutChangeListener l) { if (mOnLayoutChange == null) mOnLayoutChange = new ArrayList<>(); mOnLayoutChange.add(l); }

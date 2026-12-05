@@ -107,7 +107,13 @@ public class Window {
     public void clearFlags(int f) { setFlags(0, f); }
     public void setFlags(int f, int mask) { mAttrs.flags = (mAttrs.flags & ~mask) | (f & mask); dispatchAttrs(); }
     public void addPrivateFlags(int f) {}
-    public void setLayout(int w, int h) { mLayoutSet = true; mAttrs.width = w; mAttrs.height = h; dispatchAttrs(); }
+    public void setLayout(int w, int h) {
+        mLayoutSet = true;
+        if (mAttrs.width == w && mAttrs.height == h) return;
+        mAttrs.width = w;
+        mAttrs.height = h;
+        dispatchAttrs();
+    }
     public void setGravity(int g) { mGravitySet = true; mAttrs.gravity = g; dispatchAttrs(); }
     public void setType(int t) { mAttrs.type = t; }
     public void setFormat(int f) { mAttrs.format = f; }
