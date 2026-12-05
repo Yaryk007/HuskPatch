@@ -27,6 +27,12 @@ public final class ViewRoot implements ViewParent {
     private int mX, mY, mW, mH;
     private boolean mDumpTimer;
     private boolean mLayoutRequested = true, mFirst = true, mRemoved, mHasFocus = true, mInLayout, mInsetsDirty = true;
+    /* HuskPatch: whether this window's picture is out of date. Each window keeps its own picture while there are several, so a
+       sheet or dialog animating over the app redraws only itself, not the whole app under it every frame. */
+    private volatile boolean mDirty = true;
+    private Bitmap mCache;
+    private Canvas mCacheCanvas;
+    private static boolean sStructureChanged = true;
     private View mFocused;
     private final ViewTreeObserver mObserver = new ViewTreeObserver();
     private final android.os.IBinder mToken = new android.os.Binder();
@@ -64,6 +70,11 @@ public final class ViewRoot implements ViewParent {
     private WindowInsets computeInsets() {
         boolean full = mLp.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION || mLp.type == WindowManager.LayoutParams.TYPE_APPLICATION;
         if (!full) return WindowInsets.huskOf(0, 0, 0, 0, Math.max(0, sImeBottom - (screenH() - mY - mH)), null);
+        // a dialog laid out between the bars (fitArea) is already clear of them: only the keyboard over it is left
+        if (mLp.type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION) {
+            Rect fit = fitArea(screenW(), screenH());
+            if (fit.top > 0 || fit.bottom < screenH()) return WindowInsets.huskOf(0, 0, 0, 0, Math.max(0, sImeBottom - (screenH() - fit.bottom)), null);
+        }
         if (!barsHidden()) {
             // bars showing: the top is the status bar, the bottom the home indicator, the sides only the notch and the screen's
             // corners -- a cutout, which a window that lays out into it (short edges, always) covers. A fullscreen window (no status
@@ -115,6 +126,8 @@ public final class ViewRoot implements ViewParent {
         mRemoved = true;
         boolean hadFocus = mHasFocus;
         sRoots.remove(this);
+        sStructureChanged = true;
+        releaseCache();
         if (sTouchTarget == this) sTouchTarget = null;
         mView.huskDetach();
         android.webkit.WebView.huskWindowsChanged();
@@ -127,7 +140,7 @@ public final class ViewRoot implements ViewParent {
         }
         scheduleFrame();
     }
-    public void setLayoutParams(WindowManager.LayoutParams lp) { mLp.copyFrom(lp); mView.setLayoutParams(mLp); mLayoutRequested = true; scheduleFrame(); }
+    public void setLayoutParams(WindowManager.LayoutParams lp) { mLp.copyFrom(lp); mView.setLayoutParams(mLp); mLayoutRequested = true; mDirty = true; sStructureChanged = true; scheduleFrame(); }
     public WindowManager.LayoutParams layoutParams() { return mLp; }
     private boolean focusable() { return (mLp.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0; }
 
@@ -149,10 +162,10 @@ public final class ViewRoot implements ViewParent {
     public int windowY() { return mY; }
     public KeyEvent.DispatcherState keyDispatcherState() { return mKeyState; }
     public void keepScreenOn(boolean on) {}
-    public void invalidate() { scheduleFrame(); }
-    public void invalidateFromAnyThread() { if (Looper.myLooper() == Looper.getMainLooper()) scheduleFrame(); else mainHandler().post(ViewRoot::scheduleFrame); }
-    public void requestLayout() { mLayoutRequested = true; scheduleFrame(); }
-    public void requestApplyInsets() { mInsetsDirty = true; mLayoutRequested = true; scheduleFrame(); }
+    public void invalidate() { mDirty = true; scheduleFrame(); }
+    public void invalidateFromAnyThread() { mDirty = true; if (Looper.myLooper() == Looper.getMainLooper()) scheduleFrame(); else mainHandler().post(ViewRoot::scheduleFrame); }
+    public void requestLayout() { mLayoutRequested = true; mDirty = true; scheduleFrame(); }
+    public void requestApplyInsets() { mInsetsDirty = true; mLayoutRequested = true; mDirty = true; scheduleFrame(); }
     public WindowInsets insets() { return mWindowInsets; }
     public int systemUi() { return mSystemUi; }
     public void systemUiChanged(int v) { mSystemUi = v; requestApplyInsets(); if (mSysUiTold >= 0) tellSystemUi(); }
@@ -194,7 +207,7 @@ public final class ViewRoot implements ViewParent {
             float d = dm.density > 0 ? dm.density : 1f;
             c.screenWidthDp = (int) (sw / d); c.screenHeightDp = (int) (sh / d);
             c.orientation = sw > sh ? android.content.res.Configuration.ORIENTATION_LANDSCAPE : android.content.res.Configuration.ORIENTATION_PORTRAIT;
-            v.requestApplyInsets(); v.mView.requestLayout(); v.mView.invalidate();
+            v.requestApplyInsets(); v.mView.requestLayout(); v.mView.invalidate(); v.mDirty = true;
         }
     }
     public static int[] screenInsetsHusk() { return sInsets; }
@@ -281,7 +294,13 @@ public final class ViewRoot implements ViewParent {
         try {
             int ws, hs;
             int lw = mLp.width, lh = mLp.height;
-            int maxW = sw, maxH = sh;
+            // HuskPatch: as Android's window frames (fitInsetsTypes): a dialog that fits the system bars is laid out in the
+            // area between them -- MATCH_PARENT is that area, not the screen -- and an edge-to-edge one
+            // (setDecorFitsSystemWindows(false), as Compose's ModalBottomSheet and full-screen dialogs are) gets the whole screen
+            // from 0,0. Before, a screen-sized dialog was centred in the smaller area, which pushed it down past the screen's
+            // bottom edge (sheets' bottom buttons were out of reach).
+            Rect fit = fitArea(sw, sh);
+            int maxW = fit.width(), maxH = fit.height();
             if (lw == ViewGroup.LayoutParams.MATCH_PARENT) ws = View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.EXACTLY);
             else if (lw == ViewGroup.LayoutParams.WRAP_CONTENT) ws = View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST);
             else ws = View.MeasureSpec.makeMeasureSpec(lw, View.MeasureSpec.EXACTLY);
@@ -294,14 +313,16 @@ public final class ViewRoot implements ViewParent {
             int g = mLp.gravity;
             Rect out = new Rect();
             if (g == 0 && (lw != ViewGroup.LayoutParams.MATCH_PARENT || lh != ViewGroup.LayoutParams.MATCH_PARENT)) g = Gravity.TOP | Gravity.LEFT;
-            if (g == 0) out.set(0, 0, w, h);
+            if (g == 0) out.set(fit.left, fit.top, fit.left + w, fit.top + h);
             else {
                 Rect area = new Rect(0, 0, sw, sh);
-                if (mLp.type >= 1000 || (mLp.flags & WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS) == 0 && mLp.type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
-                    area.set(sInsets[0], sInsets[1], sw - sInsets[2], sh - Math.max(sInsets[3], sImeBottom));
+                if (mLp.type >= 1000) area.set(sInsets[0], sInsets[1], sw - sInsets[2], sh - Math.max(sInsets[3], sImeBottom));
+                else area.set(fit);
                 Gravity.apply(g, w, h, area, mLp.x, mLp.y, out);
             }
+            if (mX != out.left || mY != out.top || mW != w || mH != h) sStructureChanged = true;
             mX = out.left; mY = out.top; mW = w; mH = h;
+            mDirty = true;
             mView.layout(0, 0, w, h);
         } finally { mInLayout = false; }
         mObserver.dispatchOnGlobalLayout();
@@ -323,35 +344,92 @@ public final class ViewRoot implements ViewParent {
             if (mView.findFocus() == null && mView instanceof ViewGroup) { /* the first focusable view takes focus when it asks; nothing forced */ }
         }
     }
+    /** The area an application window (not a sub-window, type < 1000) is laid out in: the whole screen for the activity's own
+     *  window (its decor keeps the content off the bars), for edge-to-edge windows and FLAG_LAYOUT_NO_LIMITS ones; otherwise the
+     *  screen between the system bars (and above the keyboard unless the window asks to stay put). */
+    private Rect fitArea(int sw, int sh) {
+        Rect r = new Rect(0, 0, sw, sh);
+        if (mLp.type >= 1000 || mLp.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION) return r;
+        if ((mLp.flags & WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS) != 0) return r;
+        if (mView instanceof DecorView && !((DecorView) mView).getWindowHusk().huskDecorFits()) return r;
+        int adjust = mLp.softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST;
+        int bottom = adjust == WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING ? sInsets[3] : Math.max(sInsets[3], sImeBottom);
+        r.set(sInsets[0], sInsets[1], sw - sInsets[2], sh - bottom);
+        if (r.width() <= 0 || r.height() <= 0) r.set(0, 0, sw, sh);
+        return r;
+    }
+    private void releaseCache() {
+        if (mCacheCanvas != null) { mCacheCanvas.huskRelease(); mCacheCanvas = null; }
+        if (mCache != null) { mCache.recycle(); mCache = null; }
+    }
+    /** The window's views drawn on a canvas already at the window's origin, with its alpha. */
+    private void drawWindow(Canvas c) {
+        int save = c.save();
+        c.clipRect(0, 0, mW, mH);
+        if (mLp.alpha < 1f) c.saveLayerAlpha(0, 0, mW, mH, Math.round(mLp.alpha * 255));
+        try {
+            mView.draw(c);
+        } catch (RuntimeException e) {
+            android.util.Log.e("ViewRoot", "drawing the window threw", e);
+        }
+        c.restoreToCount(save);
+    }
     private static void drawAll(ArrayList<ViewRoot> roots) {
         int sw = screenW(), sh = screenH();
+        boolean newScreen = false;
         if (sScreen == null || sScreen.getWidth() != sw || sScreen.getHeight() != sh) {
             if (sCanvas != null) sCanvas.huskRelease();
             sScreen = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
             sCanvas = new Canvas(sScreen);
+            newScreen = true;
         }
+        int visible = 0;
+        boolean dirty = newScreen || sStructureChanged;
+        for (ViewRoot r : roots) {
+            if (r.mRemoved) continue;
+            if (r.mDirty) dirty = true;                 /* hidden windows too: one that just hid must leave the screen */
+            if (r.mView.getVisibility() != View.VISIBLE) { r.mDirty = false; continue; }
+            visible++;
+        }
+        // nothing on screen changed (a frame asked for by a window that is hidden, or a layout that moved nothing): the screen
+        // as presented stands
+        if (!dirty && visible > 0) return;
+        sStructureChanged = false;
         sScreen.eraseColor(0);
         int gen = sScreen.getGenerationId();
         Paint dim = null;
         boolean drew = false;
         for (ViewRoot r : roots) {
-            if (r.mRemoved || r.mView.getVisibility() != View.VISIBLE) continue;
+            if (r.mRemoved || r.mView.getVisibility() != View.VISIBLE) { if (r.mCache != null) r.releaseCache(); continue; }
             if ((r.mLp.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0 && r.mLp.dimAmount > 0) {
                 if (dim == null) dim = new Paint();
                 dim.setColor(Color.argb(Math.round(Math.min(1, r.mLp.dimAmount) * 0.6f * 255), 0, 0, 0));
                 sCanvas.drawRect(0, 0, sw, sh, dim);
             }
-            int save = sCanvas.save();
-            sCanvas.translate(r.mX, r.mY);
-            sCanvas.clipRect(0, 0, r.mW, r.mH);
-            if (r.mLp.alpha < 1f) sCanvas.saveLayerAlpha(0, 0, r.mW, r.mH, Math.round(r.mLp.alpha * 255));
             drew = true;
-            try {
-                r.mView.draw(sCanvas);
-            } catch (RuntimeException e) {
-                android.util.Log.e("ViewRoot", "drawing the window threw", e);
+            if (visible == 1 || r.mW <= 0 || r.mH <= 0) {
+                // one window: straight onto the screen, as before (a picture of its own would only add a copy)
+                if (r.mCache != null) r.releaseCache();
+                int save = sCanvas.save();
+                sCanvas.translate(r.mX, r.mY);
+                r.mDirty = false;
+                r.drawWindow(sCanvas);
+                sCanvas.restoreToCount(save);
+                continue;
             }
-            sCanvas.restoreToCount(save);
+            // several windows: each from its own picture, redrawn only when that window changed
+            if (r.mCache == null || r.mCache.getWidth() != r.mW || r.mCache.getHeight() != r.mH) {
+                r.releaseCache();
+                r.mCache = Bitmap.createBitmap(r.mW, r.mH, Bitmap.Config.ARGB_8888);
+                r.mCacheCanvas = new Canvas(r.mCache);
+                r.mDirty = true;
+            }
+            if (r.mDirty) {
+                r.mDirty = false;
+                r.mCache.eraseColor(0);
+                r.drawWindow(r.mCacheCanvas);
+            }
+            sCanvas.drawBitmap(r.mCache, r.mX, r.mY, null);
         }
         // a window drawn counts even when its drawing left the generation alone (the screen must lose a closed dialog)
         boolean any = drew || sScreen.getGenerationId() != gen;
@@ -456,8 +534,8 @@ public final class ViewRoot implements ViewParent {
     // ---- ViewParent (the root of a window has no parent view)
     public boolean isLayoutRequested() { return mLayoutRequested; }
     public void requestTransparentRegion(View child) {}
-    public void invalidateChild(View child, Rect r) { scheduleFrame(); }
-    public ViewParent invalidateChildInParent(int[] loc, Rect r) { scheduleFrame(); return null; }
+    public void invalidateChild(View child, Rect r) { mDirty = true; scheduleFrame(); }
+    public ViewParent invalidateChildInParent(int[] loc, Rect r) { mDirty = true; scheduleFrame(); return null; }
     public ViewParent getParent() { return null; }
     public void requestChildFocus(View child, View focused) { setFocused(focused); }
     public void recomputeViewAttributes(View child) {}

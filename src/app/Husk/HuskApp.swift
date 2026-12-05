@@ -95,6 +95,8 @@ struct HuskApp: App {
         AndroidPermissions.install()
         // HuskPatch: "open a file" in those apps shows the iPhone's pickers, and the picks are copied into the app's storage.
         AndroidDocuments.install()
+        // HuskPatch: the iOS look for apps' alerts and toasts, and edge-to-edge apps (Developer options).
+        NativeLook.install()
         // HuskPatch: Android's overscroll (stretch or glow) in the Android 16 style.
         AndroidOverscroll.install()
 

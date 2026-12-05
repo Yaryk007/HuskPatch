@@ -27,6 +27,11 @@ public class Toast {
     public void show() {
         android.util.Log.i("Toast", String.valueOf(mText != null ? mText : "(custom view)"));
         if (sHandler == null) sHandler = new Handler(Looper.getMainLooper());
+        // HuskPatch: the iOS look shows a text toast as an iOS glass capsule (husk.NativeUI)
+        if (mNextView == null && mText != null && husk.NativeUI.toast(mText, mDuration == LENGTH_LONG)) {
+            sHandler.post(() -> { for (Callback c : mCallbacks) c.onToastShown(); });
+            return;
+        }
         sHandler.post(() -> { if (sShowing == null) display(this); else if (!sQueue.contains(this)) sQueue.add(this); });
     }
     public void cancel() { if (sHandler == null) return; sHandler.post(() -> { sQueue.remove(this); if (sShowing == this) hide(this); }); }

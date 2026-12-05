@@ -344,6 +344,43 @@ NAT(N_exportDocument)
     *ret = v;
     return true;
 }
+/* HuskPatch: native iOS dialogs and toasts for Java apps (husk/NativeUI.java, Developer options › iOS look). The host shows
+ * them (husk_nativeui_set_host); the choice comes back through the input queue, as phase 13 (id, x = the choice, raw). */
+static void (*g_ui_alert)(int id, int style, const char *title, const char *message, const char *buttons, const char *items, int checked);
+static void (*g_ui_dismiss)(int id);
+static void (*g_ui_toast)(const char *text, int long_duration);
+void husk_nativeui_set_host(void (*alert)(int, int, const char *, const char *, const char *, const char *, int),
+                            void (*dismiss)(int), void (*toast)(const char *, int))
+{
+    g_ui_alert = alert; g_ui_dismiss = dismiss; g_ui_toast = toast;
+}
+void husk_nativeui_result(int id, int choice)
+{
+    pthread_mutex_lock(&A.q_lock);
+    if (A.qn + 4 <= 4096) { A.q[A.qn++] = 13; A.q[A.qn++] = id; A.q[A.qn++] = (int32_t)choice; A.q[A.qn++] = 0; }
+    pthread_mutex_unlock(&A.q_lock);
+}
+static const char *ui_str(jobj *o) { const char *s = o ? tl_jni_string(o) : NULL; return s ? s : ""; }
+NAT(N_nativeAlert)
+{
+    (void)self;
+    jvalue v; v.j = 0;
+    if (g_ui_alert) {
+        g_ui_alert(a[0].i, a[1].i, ui_str(a[2].l), ui_str(a[3].l), ui_str(a[4].l), ui_str(a[5].l), a[6].i);
+        v.z = true;
+    }
+    *ret = v;
+    return true;
+}
+NAT(N_nativeDismiss) { (void)self; (void)ret; if (g_ui_dismiss) g_ui_dismiss(a[0].i); return true; }
+NAT(N_nativeToast)
+{
+    (void)self;
+    jvalue v; v.j = 0;
+    if (g_ui_toast) { g_ui_toast(ui_str(a[0].l), a[1].z ? 1 : 0); v.z = true; }
+    *ret = v;
+    return true;
+}
 NAT(N_uptimeNanos) { (void)self; (void)a; struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); *ret = J((int64_t)t.tv_sec * 1000000000ll + t.tv_nsec); return true; }
 NAT(N_pollInput)
 {
@@ -561,6 +598,9 @@ static const struct { const char *name, *sig; dvm_native_fn fn; } k_native[] = {
     { "pickDocuments", "(ILjava/lang/String;ILjava/lang/String;)V", N_pickDocuments },
     { "documentResult", "(I)Ljava/lang/String;", N_documentResult },
     { "exportDocument", "(Ljava/lang/String;I)Z", N_exportDocument },
+    { "nativeAlert", "(IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Z", N_nativeAlert },
+    { "nativeDismiss", "(I)V", N_nativeDismiss },
+    { "nativeToast", "(Ljava/lang/String;Z)Z", N_nativeToast },
     { "uptimeNanos", "()J", N_uptimeNanos },
     { "readApkFile", "(ILjava/lang/String;)[B", N_readApkFile },
     { "splitPaths", "()[Ljava/lang/String;", N_splitPaths },

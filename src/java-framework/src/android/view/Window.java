@@ -196,12 +196,20 @@ public class Window {
     public boolean isNavigationBarContrastEnforced() { return false; }
     public void setDecorFitsSystemWindows(boolean f) { mDecorFits = f; if (mDecor != null) mDecor.requestApplyInsets(); }
     public boolean huskDecorFits() {
-        if (!mDecorFits) return false;
+        if (!mDecorFits || huskEdgeToEdge()) return false;
         int f = mAttrs.flags;
         if ((f & (WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)) != 0) return false;
         int sys = mDecor != null ? mDecor.getSystemUiVisibility() | mAttrs.systemUiVisibility : mAttrs.systemUiVisibility;
         if ((sys & (View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)) != 0) return false;
         return true;
+    }
+    private static Boolean sForceEdgeToEdge;
+    /** HuskPatch: windows draw edge to edge, under the status bar and the home indicator, and get them as insets to keep their
+     *  controls clear (Compose's safeDrawing / ViewCompat insets): what Android 15 enforces for apps targeting API 35+, and what
+     *  every app gets with Developer options › Edge-to-edge apps (HUSK_EDGE_TO_EDGE=1). */
+    public static boolean huskEdgeToEdge() {
+        if (sForceEdgeToEdge == null) sForceEdgeToEdge = "1".equals(System.getenv("HUSK_EDGE_TO_EDGE"));
+        return sForceEdgeToEdge || husk.Manifest.targetSdk >= 35;
     }
     public boolean huskFullscreen() { return (mAttrs.flags & WindowManager.LayoutParams.FLAG_FULLSCREEN) != 0; }
     public WindowInsetsController getInsetsController() { View d = getDecorView(); WindowInsetsController c = d.getWindowInsetsController(); return c != null ? c : husk.DecorView.fallbackInsetsController(); }

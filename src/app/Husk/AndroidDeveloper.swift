@@ -188,6 +188,8 @@ struct AndroidDeveloperOptions: View {
     @AppStorage(HuskMultiApp.liveKey) private var twoAppsLive = false
     @AppStorage(AndroidOS.Navigation.key) private var navigation = AndroidOS.Navigation.buttons
     @AppStorage(AndroidTranslation.key) private var translation = false
+    @AppStorage(NativeLook.key) private var iosLook = NativeLook.Style.off.rawValue
+    @AppStorage(NativeLook.edgeKey) private var edgeToEdge = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -216,6 +218,20 @@ struct AndroidDeveloperOptions: View {
             row("Disable blur", "Flat colours instead of blurred backgrounds: faster on older iPhones", $noBlur)
             row("Plain wallpaper", "A black wallpaper instead of the image", $plainWallpaper)
 
+            section("App look (test)")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("iOS look").font(.system(size: 16, design: .rounded))
+                Text("Apps' alerts, choice lists and toasts as the iPhone's own, in glass. Dialogs with their own views keep Android's look. From the next app you open")
+                    .font(.system(size: 13, design: .rounded))
+                    .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
+                Picker("iOS look", selection: $iosLook) {
+                    ForEach(NativeLook.Style.allCases) { s in Text(s.title).tag(s.rawValue) }
+                }
+                .pickerStyle(.segmented)
+            }
+            row("Edge-to-edge apps", "Every app fills the screen under the status bar and the home indicator, and is told to keep its controls clear of them. Apps made for Android 15 and later always do",
+                $edgeToEdge)
+
             section("Apps (experimental)")
             row("Keep apps paused", "Open an app with a different engine without restarting; the one behind pauses. May crash both apps",
                 $keepAppsPaused)
@@ -226,6 +242,8 @@ struct AndroidDeveloperOptions: View {
             row("Show refresh rate", "The frames drawn each second, in the top corner", $refreshRate)
         }
         .onChange(of: translation) { AndroidTranslation.setEnabled($0) }
+        .onChange(of: iosLook) { _ in NativeLook.export() }
+        .onChange(of: edgeToEdge) { _ in NativeLook.export() }
         .onChange(of: keepAppsPaused) { _ in HuskMultiApp.apply() }
         .onChange(of: twoAppsLive) { _ in HuskMultiApp.apply() }
         .onChange(of: showTouches) { _ in AndroidDev.applyOverlays() }

@@ -213,6 +213,16 @@ void husk_perm_result(int id, unsigned granted);
 void husk_docs_set_host(void (*pick)(int id, const char *mimes, int flags, const char *dest_dir),
                         void (*export_file)(const char *path, int mode));
 void husk_docs_result(int id, const char *paths);
+/*
+ * HuskPatch: native iOS dialogs and toasts for Java apps (Developer options › iOS look; husk/NativeUI.java). `alert` shows
+ * an alert (style 0) or an action sheet (style 1, for a list of items): `buttons` are three lines -- positive, negative,
+ * neutral, empty for none -- and `items` one per line, `checked` the item ticked (-1 none). Answer with husk_nativeui_result:
+ * 0..2 a button, 100 + i item i, -1 cancelled. `dismiss` takes away an alert the app closed itself. `toast` shows text for a
+ * moment (long_duration: 3.5 s, else 2 s).
+ */
+void husk_nativeui_set_host(void (*alert)(int id, int style, const char *title, const char *message, const char *buttons, const char *items, int checked),
+                            void (*dismiss)(int id), void (*toast)(const char *text, int long_duration));
+void husk_nativeui_result(int id, int choice);
 /* The permissions an APK's manifest asks for, one per line into `out`; returns how many. */
 int husk_apk_permissions(const char *apk, char *out, unsigned long cap);
 

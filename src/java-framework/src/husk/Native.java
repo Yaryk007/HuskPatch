@@ -51,5 +51,9 @@ public final class Native {
     public static native void pickDocuments(int id, String mimes, int flags, String dest);
     public static native String documentResult(int id);
     public static native boolean exportDocument(String path, int mode);
+    /* HuskPatch: the iOS look (husk/NativeUI.java): native alerts and toasts; false when the host shows none */
+    public static native boolean nativeAlert(int id, int style, String title, String message, String buttons, String items, int checked);
+    public static native void nativeDismiss(int id);
+    public static native boolean nativeToast(String text, boolean longDuration);
     public static native long uptimeNanos();
 }

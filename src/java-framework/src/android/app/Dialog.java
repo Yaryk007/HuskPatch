@@ -55,6 +55,13 @@ public class Dialog implements DialogInterface, Window.Callback, KeyEvent.Callba
         if (!mCreated) dispatchOnCreate(null);
         onStart();
         mDecor = mWindow.getDecorView();
+        // HuskPatch: the iOS look shows a plain alert as the iPhone's own (husk.NativeUI); its window is not added
+        if (husk.NativeUI.showAlert(this, mDecor)) {
+            mNativeShown = true;
+            mShowing = true;
+            if (mOnShow != null) mOnShow.onShow(this);
+            return;
+        }
         WindowManager.LayoutParams l = mWindow.getAttributes();
         if (l.type == 0 || l.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION) l.type = WindowManager.LayoutParams.TYPE_APPLICATION;
         try { mWindowManager.addView(mDecor, l); } catch (RuntimeException e) { android.util.Log.w("Dialog", "could not show", e); return; }
@@ -63,8 +70,18 @@ public class Dialog implements DialogInterface, Window.Callback, KeyEvent.Callba
     }
     public void hide() { if (mDecor != null) mDecor.setVisibility(View.GONE); }
     public void dismiss() { if (Looper.myLooper() == Looper.getMainLooper()) dismissDialog(); else mHandler.post(mDismissAction); }
+    private boolean mNativeShown;
     void dismissDialog() {
         if (mDecor == null || !mShowing) return;
+        if (mNativeShown) {
+            mNativeShown = false;
+            husk.NativeUI.closed(this);
+            mDecor = null;
+            mShowing = false;
+            onStop();
+            if (mOnDismiss != null) mOnDismiss.onDismiss(this);
+            return;
+        }
         if (mWindow.isDestroyed()) return;
         try { mWindowManager.removeViewImmediate(mDecor); } catch (RuntimeException e) {}
         mDecor = null;
@@ -146,6 +163,8 @@ public class Dialog implements DialogInterface, Window.Callback, KeyEvent.Callba
     public final void setFeatureDrawableResource(int f, int r) {} public final void setFeatureDrawableUri(int f, android.net.Uri u) {} public final void setFeatureDrawable(int f, Drawable d) {} public final void setFeatureDrawableAlpha(int f, int a) {}
     public LayoutInflater getLayoutInflater() { return mWindow.getLayoutInflater(); }
     public void setCancelable(boolean c) { mCancelable = c; }
+    /** HuskPatch (husk.NativeUI): whether back or a tap outside cancels it. */
+    public boolean huskCancelable() { return mCancelable; }
     public void setCanceledOnTouchOutside(boolean c) { if (c && !mCancelable) mCancelable = true; mCanceledOnTouchOutside = c; }
     public void cancel() { if (!mCanceled && mOnCancel != null) { mCanceled = true; mOnCancel.onCancel(this); } dismiss(); }
     public void setOnCancelListener(OnCancelListener l) { mOnCancel = l; }

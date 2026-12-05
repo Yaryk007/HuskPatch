@@ -161,6 +161,9 @@ public class AlertDialog extends Dialog implements DialogInterface {
     }
     public Button getButton(int which) { build(); int k = which == BUTTON_POSITIVE ? 0 : which == BUTTON_NEGATIVE ? 1 : which == BUTTON_NEUTRAL ? 2 : -1; return k < 0 ? null : mButtons[k]; }
     public ListView getListView() { build(); return mListView; }
+    /** HuskPatch (husk.NativeUI): the title and message as set, for the iOS look. */
+    public String huskTitle() { return mTitle == null ? "" : mTitle.toString(); }
+    public String huskMessage() { return mMessage == null ? "" : mMessage.toString(); }
     @Override public void setTitle(CharSequence t) { mTitle = t; if (mTitleView != null) mTitleView.setText(t); }
     public void setCustomTitle(View v) { mCustomTitle = v; }
     public void setMessage(CharSequence m) { mMessage = m; if (mMessageView != null) mMessageView.setText(m); }
