@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+import Photos
 import PhotosUI
 import QuickLook
 import UIKit
@@ -11,6 +12,25 @@ import UniformTypeIdentifiers
 /// folder the runtime names: Download/, Pictures/... of its sdcard) and the copies' paths go back to the app, which sees
 /// them as documents. The other way, a file of the app's is saved to Files, opened in Quick Look or shared.
 enum AndroidDocuments {
+    @MainActor
+    static func saveVideoToPhotos(_ url: URL) async throws {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            throw PhotosImportError.permissionDenied
+        }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: nil)
+        }
+    }
+
+    private enum PhotosImportError: LocalizedError {
+        case permissionDenied
+
+        var errorDescription: String? {
+            "Allow HuskPatch to add to Photos in iPhone Settings."
+        }
+    }
+
     /// Registers HuskPatch as the translation layer's file host. At launch.
     static func install() {
         husk_docs_set_host({ id, mimes, flags, dest in
