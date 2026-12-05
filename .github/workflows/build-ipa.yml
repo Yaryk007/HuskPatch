@@ -2,9 +2,26 @@ name: Build IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: "Release to publish: dev (titled DEV BUILD), beta (titled BETA BUILD), stable (plain title, marked latest), or none (IPA artifact only)"
+        type: choice
+        options: [dev, beta, stable, none]
+        default: dev
+      version:
+        description: "Version for the title and tag (empty = the app's version from Info.plist, e.g. 4.0.0 -> 4.0)"
+        required: false
+        default: ""
+      notes:
+        description: "Your own notes, put above the generated changelog (Markdown; optional)"
+        required: false
+        default: ""
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -12,6 +29,8 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0    # the whole history and tags: the release notes list every change since the last release
 
       - name: Select newest Xcode
         run: |
@@ -91,6 +110,52 @@ jobs:
           path: |
             build/Husk.ipa
             build/Husk.tipa
+
+      # Manual runs publish a GitHub release with the IPA attached:
+      #   dev    -> "HuskPatch 4.1 (DEV BUILD)",  tag 4.1-dev.<run>,  pre-release
+      #   beta   -> "HuskPatch 4.1 (BETA BUILD)", tag 4.1-beta.<run>, pre-release
+      #   stable -> "HuskPatch 4.1",              tag 4.1,            latest release (what the in-app update check sees)
+      # The notes list every change since the previous release in detail (scripts/release_notes.sh).
+      - name: Publish release
+        if: github.event_name == 'workflow_dispatch' && inputs.channel != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION_IN: ${{ inputs.version }}
+          NOTES_IN: ${{ inputs.notes }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          VERSION="$VERSION_IN"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(awk '/<key>CFBundleShortVersionString<\/key>/ { getline; gsub(/.*<string>|<\/string>.*/, ""); print; exit }' src/app/Husk/Info.plist)
+            VERSION="${VERSION%.0}"
+          fi
+          case "$CHANNEL" in
+            dev)    TAG="$VERSION-dev.$RUN";  TITLE="HuskPatch $VERSION (DEV BUILD)";  FLAGS="--prerelease --latest=false" ;;
+            beta)   TAG="$VERSION-beta.$RUN"; TITLE="HuskPatch $VERSION (BETA BUILD)"; FLAGS="--prerelease --latest=false" ;;
+            stable) TAG="$VERSION";           TITLE="HuskPatch $VERSION";              FLAGS="--latest" ;;
+          esac
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            echo "::error::A release tagged $TAG already exists. Bump the version (Info.plist or the version input) or delete that release."; exit 1
+          fi
+          # the previous release to list changes from: for stable, the last stable one (so it covers every dev and beta
+          # build in between); for dev and beta, the last release of any kind
+          if [ "$CHANNEL" = stable ]; then Q='[.[] | select(.draft|not) | select(.prerelease|not)][0].tag_name // empty'
+          else Q='[.[] | select(.draft|not)][0].tag_name // empty'; fi
+          BASE=$(gh api "repos/$REPO/releases?per_page=50" -q "$Q" || true)
+          git fetch --tags --force origin >/dev/null 2>&1 || true
+          if [ -n "$BASE" ] && ! git rev-parse -q --verify "refs/tags/$BASE" >/dev/null; then BASE=""; fi
+          printf '%s\n' "$NOTES_IN" > "$RUNNER_TEMP/notes.md"
+          ./scripts/release_notes.sh "$CHANNEL" "$BASE" "$REPO" "$TAG" "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/body.md"
+          cat "$RUNNER_TEMP/body.md"
+          cp build/Husk.ipa "$RUNNER_TEMP/HuskPatch-$TAG.ipa"
+          ASSETS=("$RUNNER_TEMP/HuskPatch-$TAG.ipa")
+          if [ -f build/Husk.tipa ]; then cp build/Husk.tipa "$RUNNER_TEMP/HuskPatch-$TAG.tipa"; ASSETS+=("$RUNNER_TEMP/HuskPatch-$TAG.tipa"); fi
+          # shellcheck disable=SC2086
+          gh release create "$TAG" "${ASSETS[@]}" -R "$REPO" --target "$GITHUB_SHA" --title "$TITLE" --notes-file "$RUNNER_TEMP/body.md" $FLAGS
+          echo "### Published [$TITLE](https://github.com/$REPO/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload logs on failure
         if: failure()
