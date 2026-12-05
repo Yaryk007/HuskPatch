@@ -101,6 +101,8 @@ targets:
           - "-framework"
           - "AudioToolbox"
           - "-framework"
+          - "AVFoundation"
+          - "-framework"
           - "CoreText"
           - "-framework"
           - "CoreGraphics"

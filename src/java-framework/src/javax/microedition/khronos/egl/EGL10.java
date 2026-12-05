@@ -22,6 +22,7 @@ public interface EGL10 extends EGL {
     EGLSurface eglCreateWindowSurface(EGLDisplay d, EGLConfig c, Object w, int[] attribs);
     boolean eglDestroySurface(EGLDisplay d, EGLSurface s);
     boolean eglMakeCurrent(EGLDisplay d, EGLSurface draw, EGLSurface read, EGLContext c);
+    default boolean eglPresentationTimeANDROID(EGLSurface s, long ns) { return false; }
     boolean eglSwapBuffers(EGLDisplay d, EGLSurface s);
     int eglGetError();
     String eglQueryString(EGLDisplay d, int name);

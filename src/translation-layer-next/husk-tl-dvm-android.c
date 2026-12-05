@@ -59,7 +59,35 @@ static jvalue F(float f) { jvalue v; v.j = 0; v.f = f; return v; }
 
 /* ================================================================== GL helpers for the generated natives */
 
-void *gl_fn(const char *name) { return tl_egl_resolve(name); }
+static unsigned java_tex_target(unsigned target) { return target == 0x8D65 ? 0x0DE1 : target; }
+static void java_gl_bind_texture(unsigned target, unsigned texture)
+{
+    void (*bind)(unsigned, unsigned) = tl_egl_resolve("glBindTexture");
+    if (bind) bind(java_tex_target(target), texture);
+}
+static void java_gl_tex_param_i(unsigned target, unsigned name, int value)
+{
+    void (*param)(unsigned, unsigned, int) = tl_egl_resolve("glTexParameteri");
+    if (param) param(java_tex_target(target), name, value);
+}
+static void java_gl_tex_param_f(unsigned target, unsigned name, float value)
+{
+    void (*param)(unsigned, unsigned, float) = tl_egl_resolve("glTexParameterf");
+    if (param) param(java_tex_target(target), name, value);
+}
+static void java_gl_get_integer(unsigned name, int *value)
+{
+    void (*get)(unsigned, int *) = tl_egl_resolve("glGetIntegerv");
+    if (get) get(name == 0x8D67 ? 0x8069 : name, value);
+}
+void *gl_fn(const char *name)
+{
+    if (!strcmp(name, "glBindTexture")) return java_gl_bind_texture;
+    if (!strcmp(name, "glTexParameteri")) return java_gl_tex_param_i;
+    if (!strcmp(name, "glTexParameterf")) return java_gl_tex_param_f;
+    if (!strcmp(name, "glGetIntegerv")) return java_gl_get_integer;
+    return tl_egl_resolve(name);
+}
 
 const char *gl_str(jobj *s) { return s ? tl_jni_string(s) : NULL; }
 
@@ -160,12 +188,47 @@ static void active11(const char *fn, const jvalue *a)
 NAT(G_glGetActiveAttrib11) { (void)self; (void)ret; active11("glGetActiveAttrib", a); return true; }
 NAT(G_glGetActiveUniform11) { (void)self; (void)ret; active11("glGetActiveUniform", a); return true; }
 
+/* GLES shaders using SurfaceTexture keep their sampling code; only the sampler declaration changes. */
+static char *java_external_shader(const char *source)
+{
+    const char extension[] = "GL_OES_EGL_image_external";
+    const char sampler[] = "samplerExternalOES";
+    if (!strstr(source, extension) && !strstr(source, sampler)) return NULL;
+    char *result = malloc(strlen(source) + 1);
+    if (!result) return NULL;
+    char *out = result;
+    while (*source) {
+        const char *end = strchr(source, '\n');
+        if (!end) end = source + strlen(source);
+        const char *directive = source;
+        while (directive < end && (*directive == ' ' || *directive == '\t')) directive++;
+        const char *name = strstr(directive, extension);
+        if (!(directive < end && *directive == '#' && name && name < end)) {
+            while (source < end) {
+                if ((size_t)(end - source) >= sizeof(sampler) - 1 &&
+                    !memcmp(source, sampler, sizeof(sampler) - 1)) {
+                    memcpy(out, "sampler2D", 9);
+                    out += 9; source += sizeof(sampler) - 1;
+                } else *out++ = *source++;
+            }
+        }
+        source = end;
+        if (*source) *out++ = *source++;
+    }
+    *out = 0;
+    return result;
+}
 NAT(G_glShaderSource)
 {
     (void)self; (void)ret;
-    void (*f)(uint32_t, int32_t, const char *const *, const int32_t *) = gl_fn("glShaderSource");
-    const char *src = gl_str(a[1].l);
-    if (f && src) f((uint32_t)a[0].i, 1, &src, NULL);
+    void (*shaderSource)(uint32_t, int32_t, const char *const *, const int32_t *) = tl_egl_resolve("glShaderSource");
+    const char *source = gl_str(a[1].l);
+    if (shaderSource && source) {
+        char *translated = java_external_shader(source);
+        const char *guest = translated ? translated : source;
+        shaderSource(a[0].i, 1, &guest, NULL);
+        free(translated);
+    }
     return true;
 }
 
@@ -589,12 +652,16 @@ dvm_native_fn tl_gfx_native(const char *name, const char *sig);
 dvm_native_fn tl_audio_native(const char *name, const char *sig);
 dvm_native_fn tl_sensors_native(const char *name, const char *sig);
 dvm_native_fn tl_sqlite_native(const char *name, const char *sig);
+dvm_native_fn tl_asset_native(const char *name, const char *sig);
+dvm_native_fn tl_encoder_native(const char *name, const char *sig);
 dvm_native_fn tl_media_native(const char *name, const char *sig);
 dvm_native_fn tl_web_native(const char *name, const char *sig);
 bool tl_web_any_visible(void);
 dvm_native_fn dvm_android_native(const char *cls, const char *name, const char *sig)
 {
     if (!strcmp(cls, "husk/Sqlite")) return tl_sqlite_native(name, sig);
+    if (!strcmp(cls, "husk/MediaAssetNative")) return tl_asset_native(name, sig);
+    if (!strcmp(cls, "husk/MediaEncoderNative")) return tl_encoder_native(name, sig);
     if (!strcmp(cls, "husk/MediaCodecNative")) return tl_media_native(name, sig);
     if (!strcmp(cls, "husk/Web")) return tl_web_native(name, sig);
     if (!strcmp(cls, "husk/Sensors")) return tl_sensors_native(name, sig);
@@ -896,12 +963,41 @@ NAT(EN_swap)
 }
 /* the GL thread Husk drives GLSurfaceView from: there EGL10 answers for the context it made */
 static pthread_t g_render_thread;
+NAT(EN_readSurface)
+{
+    (void)self;
+    ret->j = 0;
+    ret->z = tl_egl_read_rgba(gl_buffer(a[2].l), a[0].i, a[1].i);
+    return true;
+}
+
+typedef struct { uint32_t width, height, stride; int32_t format; uint32_t flags; } surface_bitmap_info;
+int tl_AndroidBitmap_getInfo(void *env, void *bitmap, surface_bitmap_info *info);
+int tl_AndroidBitmap_lockPixels(void *env, void *bitmap, void **addr);
+int tl_AndroidBitmap_unlockPixels(void *env, void *bitmap);
+
+NAT(EN_updateExternalTexture)
+{
+    (void)self;
+    surface_bitmap_info info;
+    void *pixels = NULL;
+    ret->j = 0;
+    jobj *bitmap = a[1].l;
+    if (bitmap && !tl_AndroidBitmap_getInfo(NULL, bitmap, &info) && info.format == 1 &&
+        info.stride == info.width * 4 && !tl_AndroidBitmap_lockPixels(NULL, bitmap, &pixels)) {
+        ret->z = tl_egl_update_external_texture((unsigned)a[0].i, pixels, (int)info.width, (int)info.height);
+        tl_AndroidBitmap_unlockPixels(NULL, bitmap);
+    }
+    return true;
+}
 NAT(EN_isRenderThread) { (void)self; (void)a; ret->j = 0; ret->z = pthread_equal(pthread_self(), g_render_thread) != 0; return true; }
 NAT(EN_hide) { (void)self; (void)a; (void)ret; pthread_mutex_lock(&E2.lk); E2.on = false; E2.seq++; pthread_mutex_unlock(&E2.lk); return true; }
 static const struct { const char *name, *sig; dvm_native_fn fn; } k_eglnative[] = {
     { "createContext", "(IJ)J", EN_createContext }, { "destroyContext", "(J)V", EN_destroyContext },
     { "createSurface", "(II)J", EN_createSurface }, { "destroySurface", "(J)V", EN_destroySurface },
     { "makeCurrent", "(JJ)Z", EN_makeCurrent }, { "swap", "(JJIIII)Z", EN_swap },
+    { "readSurface", "(IILjava/nio/ByteBuffer;)Z", EN_readSurface },
+    { "updateExternalTexture", "(ILandroid/graphics/Bitmap;)Z", EN_updateExternalTexture },
     { "isRenderThread", "()Z", EN_isRenderThread }, { "hide", "()V", EN_hide },
     { NULL, NULL, NULL },
 };

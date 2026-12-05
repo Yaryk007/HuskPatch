@@ -91,7 +91,7 @@ private struct BigButton: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
-                .font(.system(.headline, design: .rounded))
+                .font(.system(.headline))
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .foregroundStyle(prominent ? Color.white : Color.accentColor)
@@ -644,7 +644,7 @@ struct AndroidAppPage: View {
         } else {
             HuskLink(value: LibraryRoute.androidSystem) {
                 Label("Get Android First", systemImage: "arrow.down.circle")
-                    .font(.system(.headline, design: .rounded))
+                    .font(.system(.headline))
                     .frame(maxWidth: .infinity).frame(height: 50)
                     .foregroundStyle(.white)
                     .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 15, style: .continuous))

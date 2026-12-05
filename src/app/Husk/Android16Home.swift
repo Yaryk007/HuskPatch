@@ -402,8 +402,8 @@ private struct MediaWidget: View {
     @ViewBuilder private var titles: some View {
         if let title = media.title {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .semibold, design: .rounded)).lineLimit(1)
-                if let artist = media.artist { Text(artist).font(.system(size: 13, design: .rounded)).opacity(0.75).lineLimit(1) }
+                Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                if let artist = media.artist { Text(artist).font(.system(size: 13)).opacity(0.75).lineLimit(1) }
             }
         }
     }
@@ -430,7 +430,7 @@ private struct BatteryWidget: View {
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 2) {
                 Image(systemName: status.charging ? "bolt.fill" : "iphone").font(.system(size: 18, weight: .semibold))
-                Text("\(Int((status.level * 100).rounded()))%").font(.system(size: 20, weight: .medium, design: .rounded))
+                Text("\(Int((status.level * 100).rounded()))%").font(.system(size: 20, weight: .medium))
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))
         }
@@ -446,10 +446,10 @@ private struct GlanceWidget: View {
             let next = AndroidAlarms.load().filter(\.on).compactMap { AndroidAlarms.next($0) }.min()
             VStack(alignment: .leading, spacing: 4) {
                 Text(ctx.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                    .font(.system(size: 24, weight: .regular, design: .rounded))
+                    .font(.system(size: 24, weight: .regular))
                 if let next {
                     Label(next.formatted(.dateTime.weekday(.abbreviated).hour().minute()), systemImage: "alarm")
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .font(.system(size: 14, weight: .medium))
                         .opacity(0.85)
                 }
             }
@@ -532,7 +532,7 @@ struct Android16HomeScreen: View {
 
                 if editing != nil || dragging != nil {
                     Text("✕  Remove")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20).frame(height: 44)
                         .background((dragging?.overRemove ?? false) ? Color.red.opacity(0.55) : Color.clear, in: Capsule())
@@ -662,7 +662,7 @@ struct Android16HomeScreen: View {
             if p == 0 && !Launcher.jitOn {
                 Button { jit.enable() } label: {
                     Label(jit.busy ? (jit.status ?? "Turning JIT on…") : "JIT is off — tap to turn on", systemImage: "bolt.fill")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .font(.system(size: 14, weight: .semibold))
                         .padding(.horizontal, 16).padding(.vertical, 10)
                         .background(Color(uiColor: Material3.surfaceContainerHigh), in: Capsule())
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -867,7 +867,7 @@ private struct HomeIcon: View {
             AndroidAppIcon(app: app, size: size)
             if showsLabel {
                 Text(app.title)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
                     .lineLimit(1)
@@ -920,7 +920,7 @@ private struct FolderIcon: View {
             }
             .frame(width: size, height: size)
             Text(folder.name)
-                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
                 .lineLimit(1)
@@ -946,7 +946,7 @@ private struct FolderPanel: View {
             Color.black.opacity(0.3).ignoresSafeArea().onTapGesture { commit(); close() }
             VStack(spacing: 18) {
                 TextField("Folder", text: $name)
-                    .font(.system(size: 22, weight: .regular, design: .rounded))
+                    .font(.system(size: 22, weight: .regular))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                     .submitLabel(.done)
@@ -956,7 +956,7 @@ private struct FolderPanel: View {
                         if let app = apps[appID] {
                             VStack(spacing: 6) {
                                 AndroidAppIcon(app: app, size: 54)
-                                Text(app.title).font(.system(size: 12, weight: .medium, design: .rounded))
+                                Text(app.title).font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                                     .lineLimit(1)
                             }
@@ -975,7 +975,7 @@ private struct FolderPanel: View {
                     }
                 }
                 Text("Hold an app to take it out of the folder")
-                    .font(.system(size: 12, design: .rounded))
+                    .font(.system(size: 12))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
             .padding(22)
@@ -1024,7 +1024,7 @@ private struct IconMenu: View {
         Button { pick(action) } label: {
             HStack(spacing: 14) {
                 Image(systemName: icon).font(.system(size: 17)).frame(width: 22)
-                Text(title).font(.system(size: 16, weight: .medium, design: .rounded))
+                Text(title).font(.system(size: 16, weight: .medium))
                 Spacer()
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -1131,7 +1131,7 @@ private struct HomeMenu: View {
         Button { pick(action) } label: {
             HStack(spacing: 14) {
                 Image(systemName: icon).font(.system(size: 18)).frame(width: 24)
-                Text(title).font(.system(size: 16, weight: .semibold, design: .rounded))
+                Text(title).font(.system(size: 16, weight: .semibold))
                 Spacer()
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -1154,7 +1154,7 @@ private struct WidgetPicker: View {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: close)
             VStack(spacing: 0) {
                 Capsule().fill(Color(uiColor: Material3.onSurfaceVariant).opacity(0.4)).frame(width: 36, height: 4).padding(.top, 10)
-                Text("Widgets").font(.system(size: 26, design: .rounded))
+                Text("Widgets").font(.system(size: 26))
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                     .padding(.vertical, 16)
                 ScrollView {
@@ -1167,9 +1167,9 @@ private struct WidgetPicker: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 10) {
                                     HStack {
-                                        Text(kind.app).font(.system(size: 16, weight: .semibold, design: .rounded))
+                                        Text(kind.app).font(.system(size: 16, weight: .semibold))
                                         Spacer()
-                                        Text("\(kind.size.cols) × \(kind.size.rows)").font(.system(size: 13, design: .rounded))
+                                        Text("\(kind.size.cols) × \(kind.size.rows)").font(.system(size: 13))
                                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                     }
                                     HomeWidgetView(item: HomeWidgetItem(kind: kind, page: 0, cols: kind.size.cols, rows: kind.size.rows),
@@ -1178,7 +1178,7 @@ private struct WidgetPicker: View {
                                         .frame(maxWidth: kind.size.cols == 4 ? .infinity : 170)
                                         .background(AndroidWallpaper().clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous)))
                                         .allowsHitTesting(false)
-                                    Text(kind.title).font(.system(size: 13, design: .rounded))
+                                    Text(kind.title).font(.system(size: 13))
                                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                 }
                                 .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -1217,17 +1217,17 @@ struct HomeSettings: View {
             VStack(alignment: .leading, spacing: 0) {
                 Capsule().fill(Color(uiColor: Material3.onSurfaceVariant).opacity(0.4)).frame(width: 36, height: 4)
                     .frame(maxWidth: .infinity).padding(.top, 10)
-                Text("Home settings").font(.system(size: 26, design: .rounded))
+                Text("Home settings").font(.system(size: 26))
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                     .padding(.horizontal, 24).padding(.vertical, 16)
                 ScrollView {
                     AndroidSettingsGroup(header: "App grid") {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("Columns").font(.system(size: 15, weight: .medium, design: .rounded))
+                            Text("Columns").font(.system(size: 15, weight: .medium))
                             ExpressiveSegmentedButtons(selection: $columns, options: [
                                 .init(value: 4, label: "4"), .init(value: 5, label: "5"),
                             ])
-                            Text("Rows").font(.system(size: 15, weight: .medium, design: .rounded))
+                            Text("Rows").font(.system(size: 15, weight: .medium))
                             ExpressiveSegmentedButtons(selection: $rows, options: [
                                 .init(value: 4, label: "4"), .init(value: 5, label: "5"), .init(value: 6, label: "6"),
                             ])
@@ -1257,7 +1257,7 @@ struct HomeSettings: View {
                         .buttonStyle(AndroidRippleStyle())
                     }
                     Text("Hold an app to move it, drop it on another app to make a folder, or on Remove. Hold the wallpaper for widgets.")
-                        .font(.system(size: 13, design: .rounded))
+                        .font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                         .padding(.horizontal, 8)
                 }
