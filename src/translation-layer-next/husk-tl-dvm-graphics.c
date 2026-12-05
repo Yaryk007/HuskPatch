@@ -218,7 +218,7 @@ static gface *face_family(const char *family, int style)
     else if (strstr(fam, "black")) weight = 900;
     if (strstr(fam, "mono")) { base = CTFontCreateWithName(CFSTR("Menlo"), 12, NULL); own = true; }
     else if (strstr(fam, "serif") && !strstr(fam, "sans")) { base = CTFontCreateWithName(CFSTR("Georgia"), 12, NULL); own = true; }
-    else if ((base = roboto())) own = false;
+    else if (strstr(fam, "roboto") && (base = roboto())) own = false;
     else { base = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 12, NULL); own = true; }
     gface *g = face_make(base, style, weight);
     if (own) CFRelease(base);

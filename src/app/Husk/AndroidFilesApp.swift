@@ -93,7 +93,7 @@ struct AndroidFilesApp: View {
                 TextField("Search files", text: $query).textInputAutocapitalization(.never).disableAutocorrection(true)
                 if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark") }.buttonStyle(.plain) }
             }
-            .font(.system(size: 16, design: .rounded))
+            .font(.system(size: 16))
             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             .padding(.horizontal, 18).frame(height: 52)
             .background(Color(uiColor: Material3.surfaceContainerHigh), in: Capsule())
@@ -111,7 +111,7 @@ struct AndroidFilesApp: View {
                                 ForEach(Category.allCases) { c in
                                     Button { withAnimation(.snappy) { category = c } } label: {
                                         Label(c.rawValue, systemImage: c.icon)
-                                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                                            .font(.system(size: 14, weight: .medium))
                                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                             .padding(.horizontal, 14).frame(height: 36)
                                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(uiColor: Material3.outline), lineWidth: 1))
@@ -122,7 +122,7 @@ struct AndroidFilesApp: View {
                             .padding(.horizontal, 16)
                         }
                         if !recent.isEmpty {
-                            Text("Recent files").font(.system(size: 16, weight: .semibold, design: .rounded))
+                            Text("Recent files").font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(Color(uiColor: Material3.onSurface)).padding(.horizontal, 20)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
@@ -130,7 +130,7 @@ struct AndroidFilesApp: View {
                                         Button { open(f) } label: {
                                             VStack(alignment: .leading, spacing: 6) {
                                                 FileThumb(item: f, size: 120)
-                                                Text(f.name).font(.system(size: 13, design: .rounded)).lineLimit(1)
+                                                Text(f.name).font(.system(size: 13)).lineLimit(1)
                                                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                                             }
                                             .frame(width: 120)
@@ -141,7 +141,7 @@ struct AndroidFilesApp: View {
                                 .padding(.horizontal, 16)
                             }
                         }
-                        Text("Browse").font(.system(size: 16, weight: .semibold, design: .rounded))
+                        Text("Browse").font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Color(uiColor: Material3.onSurface)).padding(.horizontal, 20)
                         VStack(spacing: 2) {
                             ForEach(Self.roots) { r in
@@ -365,7 +365,7 @@ private struct FolderPage: View {
             ZStack {
                 Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { naming = nil }
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(n.title).font(.system(size: 24, design: .rounded)).foregroundStyle(Color(uiColor: Material3.onSurface))
+                    Text(n.title).font(.system(size: 24)).foregroundStyle(Color(uiColor: Material3.onSurface))
                     TextField("Name", text: Binding(get: { naming?.text ?? "" }, set: { naming?.text = $0 }))
                         .padding(14)
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(uiColor: Material3.primary), lineWidth: 2))
@@ -407,7 +407,7 @@ struct ConfirmDialog: View {
         ZStack {
             Color.black.opacity(0.4).ignoresSafeArea().onTapGesture(perform: cancel)
             VStack(alignment: .leading, spacing: 20) {
-                Text(title).font(.system(size: 22, design: .rounded)).foregroundStyle(Color(uiColor: Material3.onSurface))
+                Text(title).font(.system(size: 22)).foregroundStyle(Color(uiColor: Material3.onSurface))
                 HStack {
                     Spacer()
                     Button("Cancel", action: cancel).buttonStyle(.expressive(.text))

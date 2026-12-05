@@ -17,7 +17,7 @@ public final class MediaCodecInfo {
     private final boolean mEncoder;
     MediaCodecInfo(String name, boolean encoder, CodecCapabilities... caps) {
         mName = name; mEncoder = encoder; mCaps = caps; mTypes = new String[caps.length];
-        for (int i = 0; i < caps.length; i++) mTypes[i] = caps[i].mMime;
+        for (int i = 0; i < caps.length; i++) { mTypes[i] = caps[i].mMime; caps[i].mEncoder = encoder; }
     }
     protected MediaCodecInfo() { this("", false); }
     public String getName() { return mName; }
@@ -111,6 +111,7 @@ public final class MediaCodecInfo {
         public int[] colorFormats = new int[0];
         public CodecProfileLevel[] profileLevels = new CodecProfileLevel[0];
         String mMime = "";
+        boolean mEncoder;
         VideoCapabilities mVideo; AudioCapabilities mAudio;
         final Set<String> mFeatures = new HashSet<>();
         public CodecCapabilities() {}
@@ -120,6 +121,12 @@ public final class MediaCodecInfo {
             c.profileLevels = new CodecProfileLevel[pl.length];
             for (int i = 0; i < pl.length; i++) { c.profileLevels[i] = new CodecProfileLevel(); c.profileLevels[i].profile = pl[i][0]; c.profileLevels[i].level = pl[i][1]; }
             c.mVideo = new VideoCapabilities(); c.mFeatures.add(FEATURE_AdaptivePlayback);
+            return c;
+        }
+        static CodecCapabilities surfaceEncoder(int[][] profiles) {
+            CodecCapabilities c = video(MediaFormat.MIMETYPE_VIDEO_AVC, profiles);
+            c.colorFormats = new int[] { COLOR_FormatSurface };
+            c.mFeatures.clear();
             return c;
         }
         static CodecCapabilities audio(String mime, int maxChannels, int[] profiles) {
@@ -136,7 +143,7 @@ public final class MediaCodecInfo {
         public String getMimeType() { return mMime; }
         public VideoCapabilities getVideoCapabilities() { return mVideo; }
         public AudioCapabilities getAudioCapabilities() { return mAudio; }
-        public EncoderCapabilities getEncoderCapabilities() { return null; }
+        public EncoderCapabilities getEncoderCapabilities() { return mEncoder ? new EncoderCapabilities() : null; }
         public int getMaxSupportedInstances() { return 16; }
         public MediaFormat getDefaultFormat() { MediaFormat f = new MediaFormat(); f.setString(MediaFormat.KEY_MIME, mMime); return f; }
         public boolean isFeatureSupported(String name) { return mFeatures.contains(name); }
@@ -563,7 +570,7 @@ public final class MediaCodecInfo {
         protected EncoderCapabilities() {}
         public Range<Integer> getComplexityRange() { return new Range<>(0, 0); }
         public Range<Integer> getQualityRange() { return new Range<>(0, 0); }
-        public boolean isBitrateModeSupported(int m) { return false; }
+        public boolean isBitrateModeSupported(int m) { return m == BITRATE_MODE_VBR; }
         public void getDefaultFormat(MediaFormat f) {}
         public boolean supportsFormat(MediaFormat f) { return false; }
     }

@@ -80,7 +80,9 @@ public class TextureView extends View {
         if (mTexture != null && mAvailable) {
             mAvailable = false;
             boolean release = mListener == null || mListener.onSurfaceTextureDestroyed(mTexture);
-            if (release) { mTexture.release(); mTexture.huskView = null; mTexture = null; }
+            if (release) mTexture.release();
+            mTexture.huskView = null;
+            mTexture = null;
         }
         if (mCanvasSurface != null) { mCanvasSurface.release(); mCanvasSurface = null; }
         mShown = null;

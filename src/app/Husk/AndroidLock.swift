@@ -183,9 +183,9 @@ struct AndroidLockScreen: View {
                 if small {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(AndroidClockFace.time(context.date))
-                            .font(.system(size: 66, weight: .regular, design: .rounded))
+                            .font(.system(size: 66, weight: .regular))
                             .monospacedDigit()
-                        Text(date).font(.system(size: 15, weight: .medium, design: .rounded))
+                        Text(date).font(.system(size: 15, weight: .medium))
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,12 +194,12 @@ struct AndroidLockScreen: View {
                 } else {
                     VStack(spacing: 4) {
                         Text(AndroidClockFace.time(context.date))
-                            .font(.system(size: 118, weight: .regular, design: .rounded))
+                            .font(.system(size: 118, weight: .regular))
                             .monospacedDigit()
                             .minimumScaleFactor(0.5)
                             .lineLimit(1)
                             .foregroundStyle(Color(uiColor: AndroidClockFace.ink))
-                        Text(date).font(.system(size: 16, weight: .medium, design: .rounded))
+                        Text(date).font(.system(size: 16, weight: .medium))
                             .foregroundStyle(.white)
                     }
                     .frame(maxWidth: .infinity)
@@ -247,7 +247,7 @@ struct AndroidLockScreen: View {
                     }
                     Text(!AndroidLock.unlockedSinceLaunch && AndroidLock.kind.secure ? "Unlock for all features and data"
                          : AndroidLock.fingerprintOn ? "Touch the fingerprint sensor, or swipe up" : "Swipe up to open")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(.white.opacity(0.92))
                 .padding(.bottom, shortcuts ? 64 : 40)
@@ -341,16 +341,16 @@ struct AndroidBouncer: View {
                     Image(systemName: "lock.fill").font(.system(size: 22, weight: .semibold))
                 }
                 Text(title ?? defaultTitle)
-                    .font(.system(size: 26, weight: .regular, design: .rounded))
+                    .font(.system(size: 26, weight: .regular))
                 // Android 16, before the first unlock since a restart: why the secret is asked for even with a fingerprint
                 if title == nil && !Android13.isOn && !AndroidLock.unlockedSinceLaunch {
                     Text(restartLine)
-                        .font(.system(size: 15, design: .rounded))
+                        .font(.system(size: 15))
                         .multilineTextAlignment(.center)
                         .opacity(0.85)
                 }
                 Text(wait.map { "Try again in \($0) seconds" } ?? message ?? " ")
-                    .font(.system(size: 14, weight: .medium, design: .rounded))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(message != nil || wait != nil ? Color(uiColor: Material3.error) : .clear)
                     .frame(height: 18)
                 Group {
@@ -459,7 +459,7 @@ struct AndroidPinPad: View {
                 switch key {
                 case "⌫": Image(systemName: "delete.left").font(.system(size: 24, weight: .regular))
                 case "↵": Image(systemName: "arrow.forward").font(.system(size: 24, weight: .semibold))
-                default: Text(key).font(.system(size: 34, weight: .regular, design: .rounded))
+                default: Text(key).font(.system(size: 34, weight: .regular))
                 }
             }
             .frame(width: 80, height: 80)
@@ -548,7 +548,7 @@ struct AndroidPasswordField: View {
 
     var body: some View {
         SecureField("Password", text: $text)
-            .font(.system(size: 18, design: .rounded))
+            .font(.system(size: 18))
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .submitLabel(.go)
@@ -578,9 +578,9 @@ struct AndroidSecurityPage: View {
                     .foregroundStyle(Color(uiColor: AndroidLock.kind.secure ? Material3.primary : Material3.error))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(AndroidLock.kind.secure ? "Device is protected" : "Set a screen lock")
-                        .font(.system(size: 18, design: .rounded))
+                        .font(.system(size: 18))
                     Text(AndroidLock.kind.secure ? "Screen lock is on" : "Swipe does not protect the device")
-                        .font(.system(size: 14, design: .rounded))
+                        .font(.system(size: 14))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
                 Spacer()
@@ -608,7 +608,7 @@ struct AndroidSecurityPage: View {
                 }
             }
             Text("The lock is part of Android OS mode's look. It isn't real security: the iPhone's own passcode protects your data.")
-                .font(.system(size: 13, design: .rounded))
+                .font(.system(size: 13))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 .padding(.horizontal, 8)
         }
@@ -744,10 +744,10 @@ struct AndroidFingerprintPage: View {
     private var enrollment: some View {
         VStack(spacing: 24) {
             Text(progress >= 1 ? "Fingerprint added" : progress == 0 ? "Touch the sensor" : "Lift, then touch again")
-                .font(.system(size: 26, design: .rounded))
+                .font(.system(size: 26))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
             Text(progress >= 1 ? "When you see this icon, use your fingerprint to unlock" : "Put your finger on the sensor and lift after you feel a vibration")
-                .font(.system(size: 15, design: .rounded))
+                .font(.system(size: 15))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             ZStack {

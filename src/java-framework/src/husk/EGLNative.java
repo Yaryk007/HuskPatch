@@ -10,5 +10,7 @@ public final class EGLNative {
     public static native boolean makeCurrent(long surf, long ctx);
     public static native boolean swap(long surf, long ctx, int x, int y, int w, int h);
     public static native boolean isRenderThread();
+    public static native boolean readSurface(int w, int h, java.nio.ByteBuffer pixels);
+    public static native boolean updateExternalTexture(int texture, android.graphics.Bitmap bitmap);
     public static native void hide();
 }

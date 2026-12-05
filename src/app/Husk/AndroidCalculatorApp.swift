@@ -26,7 +26,7 @@ struct AndroidCalculatorApp: View {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .trailing, spacing: 4) {
                         ForEach(Array(history.enumerated()), id: \.offset) { _, h in
-                            Text(h.0 + " = " + h.1).font(.system(size: 18, design: .rounded))
+                            Text(h.0 + " = " + h.1).font(.system(size: 18))
                                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                         }
                     }
@@ -34,12 +34,12 @@ struct AndroidCalculatorApp: View {
                 }
                 .frame(maxHeight: 120)
                 Text(expression.isEmpty ? "0" : expression)
-                    .font(.system(size: shownResult == nil ? 56 : 34, weight: .regular, design: .rounded))
+                    .font(.system(size: shownResult == nil ? 56 : 34, weight: .regular))
                     .foregroundStyle(Color(uiColor: shownResult == nil ? Material3.onSurface : Material3.onSurfaceVariant))
                     .lineLimit(2).minimumScaleFactor(0.4)
                     .textSelection(.enabled)
                 Text(shownResult ?? preview ?? " ")
-                    .font(.system(size: shownResult == nil ? 30 : 56, weight: .regular, design: .rounded))
+                    .font(.system(size: shownResult == nil ? 30 : 56, weight: .regular))
                     .foregroundStyle(Color(uiColor: shownResult == nil ? Material3.onSurfaceVariant : Material3.onSurface))
                     .lineLimit(1).minimumScaleFactor(0.4)
                     .textSelection(.enabled)
@@ -103,7 +103,7 @@ struct AndroidCalculatorApp: View {
         return Button { press(k) } label: {
             Group {
                 if k == "⌫" { Image(systemName: "delete.left").font(.system(size: 22, weight: .medium)) }
-                else { Text(k).font(.system(size: kind == .digit ? 30 : 26, weight: .regular, design: .rounded)) }
+                else { Text(k).font(.system(size: kind == .digit ? 30 : 26, weight: .regular)) }
             }
             .foregroundStyle(Color(uiColor: fg))
             .frame(maxWidth: .infinity).frame(height: height)
