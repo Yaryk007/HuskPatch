@@ -1,0 +1,100 @@
+name: Publish a finished build
+
+# Publishes the IPA of a Build IPA run that already finished (for example one run with channel "none"), without building
+# again: the same titles, tags and changelog as Build IPA's own Publish release step.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The Build IPA run whose IPA to publish (the number in its URL)"
+        required: true
+      channel:
+        description: "dev (DEV BUILD), beta (BETA BUILD) or stable (plain title, latest)"
+        type: choice
+        options: [dev, beta, stable]
+        default: dev
+      version:
+        description: "Version for the title and tag (empty = the app's version from Info.plist, e.g. 4.1.0 -> 4.1)"
+        required: false
+        default: ""
+      notes:
+        description: "Your own notes, above the generated changelog (Markdown; optional)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The build run
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          read -r STATUS CONCLUSION SHA RUN_NUMBER < <(gh api "repos/$REPO/actions/runs/$RUN_ID" -q '"\(.status) \(.conclusion) \(.head_sha) \(.run_number)"')
+          echo "run $RUN_ID: $STATUS / $CONCLUSION at $SHA"
+          if [ "$STATUS" != completed ] || [ "$CONCLUSION" != success ]; then
+            echo "::error::Run $RUN_ID has not finished successfully ($STATUS / $CONCLUSION). Wait for it, then run this again."; exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "number=$RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.run.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Husk-ipa
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: build
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION_IN: ${{ inputs.version }}
+          NOTES_IN: ${{ inputs.notes }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ steps.run.outputs.number }}
+          SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          set -euo pipefail
+          ls -la build
+          test -f build/Husk.ipa
+          VERSION="$VERSION_IN"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(awk '/<key>CFBundleShortVersionString<\/key>/ { getline; gsub(/.*<string>|<\/string>.*/, ""); print; exit }' src/app/Husk/Info.plist)
+            VERSION="${VERSION%.0}"
+          fi
+          case "$CHANNEL" in
+            dev)    TAG="$VERSION-dev.$RUN";  TITLE="HuskPatch $VERSION (DEV BUILD)";  FLAGS="--prerelease --latest=false" ;;
+            beta)   TAG="$VERSION-beta.$RUN"; TITLE="HuskPatch $VERSION (BETA BUILD)"; FLAGS="--prerelease --latest=false" ;;
+            stable) TAG="$VERSION";           TITLE="HuskPatch $VERSION";              FLAGS="--latest" ;;
+          esac
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            echo "::error::A release tagged $TAG already exists. Bump the version (Info.plist or the version input) or delete that release."; exit 1
+          fi
+          if [ "$CHANNEL" = stable ]; then Q='[.[] | select(.draft|not) | select(.prerelease|not)][0].tag_name // empty'
+          else Q='[.[] | select(.draft|not)][0].tag_name // empty'; fi
+          BASE=$(gh api "repos/$REPO/releases?per_page=50" -q "$Q" || true)
+          git fetch --tags --force origin >/dev/null 2>&1 || true
+          if [ -n "$BASE" ] && ! git rev-parse -q --verify "refs/tags/$BASE" >/dev/null; then BASE=""; fi
+          printf '%s\n' "$NOTES_IN" > "$RUNNER_TEMP/notes.md"
+          ./scripts/release_notes.sh "$CHANNEL" "$BASE" "$REPO" "$TAG" "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/body.md"
+          cat "$RUNNER_TEMP/body.md"
+          cp build/Husk.ipa "$RUNNER_TEMP/HuskPatch-$TAG.ipa"
+          ASSETS=("$RUNNER_TEMP/HuskPatch-$TAG.ipa")
+          if [ -f build/Husk.tipa ]; then cp build/Husk.tipa "$RUNNER_TEMP/HuskPatch-$TAG.tipa"; ASSETS+=("$RUNNER_TEMP/HuskPatch-$TAG.tipa"); fi
+          # shellcheck disable=SC2086
+          gh release create "$TAG" "${ASSETS[@]}" -R "$REPO" --target "$SHA" --title "$TITLE" --notes-file "$RUNNER_TEMP/body.md" $FLAGS
+          echo "### Published [$TITLE](https://github.com/$REPO/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
