@@ -24,10 +24,16 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Yaryk007/HuskPatch?style=flat-square&color=1F9E4B&labelColor=111111" alt="GPL-2.0-or-later"></a>
 </p>
 
-HuskPatch is a fork of [Husk](https://github.com/Leviidev/Husk) by Leviidev. It began as a fix for Android freezing and
-crashing at startup on iOS 26. Those fixes are now part of official Husk. Since then HuskPatch has grown into its own
-take: the latest Husk code, with ModemOS as the system, an Android OS mode, and many fixes for apps on the
-translation layer.
+> [!NOTE]
+> **A note from me.** HuskPatch started as a small fork of Husk to fix Android lagging, freezing and crashing before it
+> could draw a single frame. Leviidev liked those fixes and put them into official Husk, so if that was all you needed,
+> official Husk has it now. Thank you all for the support that got it there.
+>
+> Since then HuskPatch has become my own take on Husk, and I'm still working on it. Updates may come at their own pace,
+> because I work on other projects too.
+
+HuskPatch is a fork of [Husk](https://github.com/Leviidev/Husk) by Leviidev. It runs the latest Husk code, with ModemOS
+as the system, an Android OS mode, and many fixes for apps on the translation layer.
 
 Add an APK, tap it, and it opens full screen. Husk runs it in one of two ways:
 
