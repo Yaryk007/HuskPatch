@@ -62,6 +62,16 @@ jobs:
           install -m 755 "$RUNNER_TEMP/official/Payload/Husk.app/Frameworks/libANGLE-shared.dylib" build/ios-arm64/sysroot/lib/libANGLE-shared.dylib
           nm -gU build/ios-arm64/sysroot/lib/libANGLE-shared.dylib > "$RUNNER_TEMP/angle-symbols.txt"
           grep -Eq '[[:space:]]_eglGetProcAddress$' "$RUNNER_TEMP/angle-symbols.txt"
+          # libepoxy needs the EGL headers even when ANGLE itself is prebuilt.
+          headers="$RUNNER_TEMP/angle-headers"
+          git init -q "$headers"
+          git -C "$headers" remote add origin https://github.com/WebKit/WebKit.git
+          git -C "$headers" sparse-checkout set Source/ThirdParty/ANGLE/include
+          git -C "$headers" -c protocol.version=2 fetch -q --depth 1 --filter=blob:none origin c1a6da4366883bb3ce73478ea080f6f00fd6c9ca
+          git -C "$headers" checkout -q --detach FETCH_HEAD
+          install -d build/ios-arm64/sysroot/include
+          rsync -a "$headers/Source/ThirdParty/ANGLE/include/" build/ios-arm64/sysroot/include/
+          test -f build/ios-arm64/sysroot/include/EGL/eglplatform.h
           rm -rf build/java-runtime build/android-system
           cp -R "$RUNNER_TEMP/official/Payload/Husk.app/java-runtime" build/java-runtime
           cp -R "$RUNNER_TEMP/official/Payload/Husk.app/android-system" build/android-system
