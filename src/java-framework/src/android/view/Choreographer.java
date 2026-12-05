@@ -5,18 +5,19 @@ import android.os.Looper;
 import android.os.SystemClock;
 import java.util.ArrayList;
 
-/** Frames at 60 Hz on the main looper: input is already in, then animations, then the window's traversal (ViewRoot). */
+/** Runs input, animation and window traversal in order on the owning looper. */
 public final class Choreographer {
     public interface FrameCallback { void doFrame(long frameTimeNanos); }
     public static final int CALLBACK_INPUT = 0, CALLBACK_ANIMATION = 1, CALLBACK_INSETS_ANIMATION = 2, CALLBACK_TRAVERSAL = 3, CALLBACK_COMMIT = 4;
-    private static final long FRAME_NS = 16_666_667L;
     private static final ThreadLocal<Choreographer> sThread = new ThreadLocal<>();
     private static Choreographer sMain;
     private final Handler mHandler;
     @SuppressWarnings("unchecked")
     private final ArrayList<Object[]>[] mQueues = new ArrayList[5];   /* {callback (Runnable or FrameCallback), token, dueNanos} */
     private boolean mScheduled;
-    private long mLastFrameTimeNanos;
+    private boolean mInFrame;
+    private volatile long mLastFrameTimeNanos;
+    private long mNextFrameTimeNanos;
     private final Runnable mDoFrame = this::doFrame;
 
     private Choreographer(Looper l) { mHandler = new Handler(l); for (int i = 0; i < 5; i++) mQueues[i] = new ArrayList<>(); }
@@ -31,21 +32,21 @@ public final class Choreographer {
         return c;
     }
     public static Choreographer getMainThreadInstance() { if (sMain == null) sMain = new Choreographer(Looper.getMainLooper()); return sMain; }
-    public static long getFrameDelay() { return 16; }
+    public static long getFrameDelay() { return 1000L / husk.Native.displayRefreshRate(); }
     public static void setFrameDelay(long d) {}
     public long getFrameTime() { return mLastFrameTimeNanos / 1_000_000L; }
     public long getFrameTimeNanos() { return mLastFrameTimeNanos; }
-    public long getFrameIntervalNanos() { return FRAME_NS; }
+    public long getFrameIntervalNanos() { return 1_000_000_000L / husk.Native.displayRefreshRate(); }
 
     private synchronized void add(int type, Object cb, Object token, long delayMs) {
-        mQueues[type].add(new Object[] { cb, token, System.nanoTime() + delayMs * 1_000_000L });
+        mQueues[type].add(new Object[] { cb, token, delayMs <= 0 ? 0L : System.nanoTime() + delayMs * 1_000_000L });
         schedule();
     }
     private void schedule() {
-        if (mScheduled) return;
+        if (mScheduled || mInFrame) return;
         mScheduled = true;
-        long now = System.nanoTime(), next = Math.max(now, mLastFrameTimeNanos + FRAME_NS);
-        mHandler.postDelayed(mDoFrame, Math.max(0, (next - now) / 1_000_000L));
+        long now = System.nanoTime();
+        mHandler.postDelayed(mDoFrame, Math.max(0, (mNextFrameTimeNanos - now + 999_999L) / 1_000_000L));
     }
     public void postCallback(int type, Runnable r, Object token) { add(type, r, token, 0); }
     public void postCallbackDelayed(int type, Runnable r, Object token, long delayMs) { add(type, r, token, delayMs); }
@@ -60,24 +61,38 @@ public final class Choreographer {
 
     private void doFrame() {
         long now = System.nanoTime();
-        synchronized (this) { mScheduled = false; }
-        mLastFrameTimeNanos = now;
-        boolean later = false;
-        for (int type = 0; type < 5; type++) {
-            ArrayList<Object[]> run = new ArrayList<>();
-            synchronized (this) {
-                ArrayList<Object[]> q = mQueues[type];
-                for (int i = 0; i < q.size(); ) { Object[] e = q.get(i); if ((Long) e[2] <= now) { run.add(e); q.remove(i); } else { i++; later = true; } }
-            }
-            for (Object[] e : run) {
-                if (e[0] instanceof FrameCallback) ((FrameCallback) e[0]).doFrame(now);
-                else ((Runnable) e[0]).run();
-            }
-        }
         synchronized (this) {
-            boolean any = later;
-            for (ArrayList<Object[]> q : mQueues) any |= !q.isEmpty();
-            if (any) schedule();
+            mScheduled = false;
+            mInFrame = true;
+            long interval = getFrameIntervalNanos();
+            long frameTime = now - mNextFrameTimeNanos >= interval || mNextFrameTimeNanos == 0 ? now : Math.min(now, mNextFrameTimeNanos);
+            mLastFrameTimeNanos = frameTime;
+            mNextFrameTimeNanos = frameTime + interval;
+        }
+        try {
+            for (int type = 0; type < 5; type++) {
+                ArrayList<Object[]> run = new ArrayList<>();
+                long phaseTime = System.nanoTime();
+                synchronized (this) {
+                    ArrayList<Object[]> q = mQueues[type];
+                    for (int i = 0; i < q.size(); ) {
+                        Object[] e = q.get(i);
+                        if ((Long) e[2] <= phaseTime) { run.add(e); q.remove(i); }
+                        else i++;
+                    }
+                }
+                for (Object[] e : run) {
+                    if (e[0] instanceof FrameCallback) ((FrameCallback) e[0]).doFrame(mLastFrameTimeNanos);
+                    else ((Runnable) e[0]).run();
+                }
+            }
+        } finally {
+            synchronized (this) {
+                mInFrame = false;
+                for (ArrayList<Object[]> q : mQueues) {
+                    if (!q.isEmpty()) { schedule(); break; }
+                }
+            }
         }
     }
     // ---- generated by tools/compat/fillmembers.py: the platform's members this class does not write (signatures only)

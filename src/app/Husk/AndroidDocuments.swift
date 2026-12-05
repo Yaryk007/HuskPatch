@@ -64,6 +64,9 @@ enum AndroidDocuments {
             case "application/*": out.append(.data)
             case "application/zip", "application/x-zip-compressed": out.append(.zip)
             case "application/vnd.android.package-archive": out.append(UTType(filenameExtension: "apk") ?? .data)
+            case "model/gltf-binary": out.append(UTType(filenameExtension: "glb") ?? .item)
+            case "model/gltf+json": out.append(UTType(filenameExtension: "gltf") ?? .item)
+            case "model/obj": out.append(UTType(filenameExtension: "obj") ?? .item)
             default:
                 if let t = UTType(mimeType: raw) { out.append(t) }
                 else if raw.hasSuffix("/*") { out.append(.item) }

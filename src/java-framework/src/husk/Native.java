@@ -26,6 +26,7 @@ public final class Native {
     public static native String externalDir();
     public static native String packageName();
     public static native int screenWidth();
+    public static native int displayRefreshRate();
     public static native int screenHeight();
     public static native float density();
     public static native void startGL(Object view, Object renderer, int esVersion);

@@ -272,6 +272,9 @@ final class TLUnityUIView: UIView, UIKeyInput {
         statsTimer?.invalidate()
         statsTimer = nil
         if window != nil {
+            if engine == .java, let screen = window?.windowScene?.screen {
+                husk_java_set_display_refresh_rate(Int32(screen.maximumFramesPerSecond))
+            }
             husk_unity_set_paused(false)
             statsTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.updateStats() }
         } else {

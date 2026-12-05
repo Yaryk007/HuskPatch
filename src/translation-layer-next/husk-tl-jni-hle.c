@@ -6,6 +6,7 @@
  */
 #define _DARWIN_C_SOURCE
 #include "husk-tl-jni.h"
+#include "husk-tl-dvm-internal.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -104,6 +105,79 @@ static void File_canWrite(tl_jcall *c) { c->ret = vz(access(file_path(c->self), 
 static void File_mkdirs(tl_jcall *c) { mkdirs(file_path(c->self)); struct stat st; c->ret = vz(stat(file_path(c->self), &st) == 0); }
 static void File_mkdir(tl_jcall *c) { c->ret = vz(mkdir(file_path(c->self), 0755) == 0); }
 static void File_delete(tl_jcall *c) { c->ret = vz(unlink(file_path(c->self)) == 0 || rmdir(file_path(c->self)) == 0); }
+static void File_createNewFile(tl_jcall *c)
+{
+    int fd = open(file_path(c->self), O_WRONLY | O_CREAT | O_EXCL, 0666);
+    c->ret = vz(fd >= 0);
+    if (fd >= 0) close(fd);
+    else if (errno != EEXIST) tl_jni_throw("java/io/IOException", strerror(errno));
+}
+static void File_renameTo(tl_jcall *c)
+{
+    if (!c->args[0].l) { tl_jni_throw("java/lang/NullPointerException", "destination"); return; }
+    c->ret = vz(rename(file_path(c->self), file_path(c->args[0].l)) == 0);
+}
+static void File_temp(tl_jcall *c, const jobj *dir)
+{
+    c->ret = vl(NULL);
+    if (!c->args[0].l) { tl_jni_throw("java/lang/NullPointerException", "prefix"); return; }
+    const char *prefix = S(c->args[0].l);
+    const char *name = strrchr(prefix, '/');
+    if (name) prefix = name + 1;
+    const char *suffix = c->args[1].l ? S(c->args[1].l) : ".tmp";
+    if (strlen(prefix) < 3) { tl_jni_throw("java/lang/IllegalArgumentException", "prefix has fewer than three characters"); return; }
+    if (strchr(suffix, '/')) { tl_jni_throw("java/io/IOException", "invalid temporary suffix"); return; }
+    const char *base = dir ? file_path(dir) : H.cache;
+    char path[4096];
+    if (snprintf(path, sizeof(path), "%s/%sXXXXXX%s", base, prefix, suffix) >= (int)sizeof(path)) {
+        tl_jni_throw("java/io/IOException", "temporary path too long");
+        return;
+    }
+    int fd = mkstemps(path, (int)strlen(suffix));
+    if (fd < 0) { tl_jni_throw("java/io/IOException", strerror(errno)); return; }
+    close(fd);
+    c->ret = vl(new_file(path));
+}
+static void File_createTempFile2(tl_jcall *c) { File_temp(c, NULL); }
+static void File_createTempFile3(tl_jcall *c) { File_temp(c, c->args[2].l); }
+static void File_lastModified(tl_jcall *c)
+{
+    struct stat st;
+    c->ret.j = 0;
+    if (stat(file_path(c->self), &st) != 0) return;
+#if defined(__APPLE__)
+    c->ret.j = (int64_t)st.st_mtimespec.tv_sec * 1000 + st.st_mtimespec.tv_nsec / 1000000;
+#else
+    c->ret.j = (int64_t)st.st_mtim.tv_sec * 1000 + st.st_mtim.tv_nsec / 1000000;
+#endif
+}
+static void File_setLastModified(tl_jcall *c)
+{
+    int64_t ms = c->args[0].j;
+    if (ms < 0) { tl_jni_throw("java/lang/IllegalArgumentException", "negative timestamp"); return; }
+    const struct timespec times[] = { { 0, UTIME_OMIT }, { ms / 1000, (ms % 1000) * 1000000 } };
+    c->ret = vz(utimensat(AT_FDCWD, file_path(c->self), times, 0) == 0);
+}
+static int File_visibleEntry(const struct dirent *entry)
+{
+    return strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0;
+}
+static void File_listFiles(tl_jcall *c)
+{
+    const char *base = file_path(c->self);
+    struct dirent **entries = NULL;
+    int count = scandir(base, &entries, File_visibleEntry, NULL);
+    if (count < 0) { c->ret = vl(NULL); return; }
+    jobj *files = tl_jni_new_obj_array(C("java/io/File"), (uint32_t)count);
+    for (int i = 0; i < count; i++) {
+        char path[4096];
+        if (files && snprintf(path, sizeof(path), "%s/%s", base, entries[i]->d_name) < (int)sizeof(path))
+            files->oarr.v[i] = new_file(path);
+        free(entries[i]);
+    }
+    free(entries);
+    c->ret = vl(files);
+}
 static void File_length(tl_jcall *c) { struct stat st; jvalue v; v.j = stat(file_path(c->self), &st) == 0 ? st.st_size : 0; c->ret = v; }
 static void File_toString(tl_jcall *c) { c->ret = vl(STR(file_path(c->self))); }
 
@@ -1248,6 +1322,13 @@ static const tl_jhle k_hle[] = {
     M("java/io/File", "isFile", "()Z", File_isFile), M("java/io/File", "canRead", "()Z", File_canRead),
     M("java/io/File", "canWrite", "()Z", File_canWrite), M("java/io/File", "mkdirs", "()Z", File_mkdirs),
     M("java/io/File", "mkdir", "()Z", File_mkdir), M("java/io/File", "delete", "()Z", File_delete),
+    M("java/io/File", "createNewFile", "()Z", File_createNewFile),
+    M("java/io/File", "renameTo", "(Ljava/io/File;)Z", File_renameTo),
+    M("java/io/File", "createTempFile", "(Ljava/lang/String;Ljava/lang/String;)Ljava/io/File;", File_createTempFile2),
+    M("java/io/File", "createTempFile", "(Ljava/lang/String;Ljava/lang/String;Ljava/io/File;)Ljava/io/File;", File_createTempFile3),
+    M("java/io/File", "lastModified", "()J", File_lastModified),
+    M("java/io/File", "setLastModified", "(J)Z", File_setLastModified),
+    M("java/io/File", "listFiles", "()[Ljava/io/File;", File_listFiles),
     M("java/io/File", "length", "()J", File_length), M("java/io/File", "toString", "()Ljava/lang/String;", File_toString),
     M("android/content/Context", "getPackageName", "()Ljava/lang/String;", Context_getPackageName),
     M("android/content/Context", "getPackageCodePath", "()Ljava/lang/String;", Context_getPackageCodePath),

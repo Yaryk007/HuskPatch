@@ -33,6 +33,13 @@
 void tl_nwindow_configure(int w, int h, void *layer);
 void *tl_nwindow_get(void);
 
+static atomic_int g_java_refresh_rate = 60;
+
+void husk_java_set_display_refresh_rate(int hz)
+{
+    if (hz >= 30 && hz <= 240) atomic_store(&g_java_refresh_rate, hz);
+}
+
 static struct {
     tl_javaapp_config cfg;
     char apk[1024], data[512], ext[512], pkg[200], activity[260], application[260], frame_dir[512], angle_egl[600], angle_gles[600];
@@ -334,6 +341,7 @@ NAT(N_dataDir) { (void)self; (void)a; *ret = L(jstr(A.data)); return true; }
 NAT(N_externalDir) { (void)self; (void)a; *ret = L(jstr(A.ext)); return true; }
 NAT(N_packageName) { (void)self; (void)a; *ret = L(jstr(A.pkg)); return true; }
 NAT(N_screenWidth) { (void)self; (void)a; *ret = I(A.cfg.width); return true; }
+NAT(N_displayRefreshRate) { (void)self; (void)a; *ret = I(atomic_load(&g_java_refresh_rate)); return true; }
 NAT(N_screenHeight) { (void)self; (void)a; *ret = I(A.cfg.height); return true; }
 NAT(N_density) { (void)self; (void)a; *ret = F(A.cfg.density > 0 ? A.cfg.density : 3.0f); return true; }
 NAT(N_requestRender) { (void)self; (void)a; (void)ret; atomic_store(&A.render_requested, true); return true; }
@@ -610,6 +618,7 @@ static const struct { const char *name, *sig; dvm_native_fn fn; } k_native[] = {
     { "externalDir", "()Ljava/lang/String;", N_externalDir },
     { "packageName", "()Ljava/lang/String;", N_packageName },
     { "screenWidth", "()I", N_screenWidth },
+    { "displayRefreshRate", "()I", N_displayRefreshRate },
     { "screenHeight", "()I", N_screenHeight },
     { "density", "()F", N_density },
     { "startGL", "(Ljava/lang/Object;Ljava/lang/Object;I)V", N_startGL },
@@ -1191,7 +1200,7 @@ static void *gl_main(void *arg)
             swapBuffers(dpy, surf);
             atomic_fetch_add(&A.frames, 1);
         }
-        next += 1000000000ll / 60;
+        next += 1000000000ll / atomic_load(&g_java_refresh_rate);
         int64_t late = now_ns() - next;
         if (late > 100000000ll) next = now_ns();
         else if (late < 0) { struct timespec ts = { 0, (long)(-late) }; nanosleep(&ts, NULL); }
