@@ -55,7 +55,59 @@ jobs:
         run: |
           gh release download "$HUSK_RUNTIME_TAG" -R Leviidev/Husk -p Husk.ipa -D "$RUNNER_TEMP"
           mkdir -p build "$RUNNER_TEMP/official"
-          unzip -q "$RUNNER_TEMP/Husk.ipa" "Payload/Husk.app/java-runtime/*" "Payload/Husk.app/android-system/*" -d "$RUNNER_TEMP/official"
+          unzip -q "$RUNNER_TEMP/Husk.ipa" "Payload/Husk.app/java-runtime/*" "Payload/Husk.app/android-system/*" "Payload/Husk.app/Frameworks/libANGLE-shared.dylib" -d "$RUNNER_TEMP/official"
+          # Use the official runtime's Metal driver on this test branch. WebKit
+          # main now expects a private WebGPU framework absent on hosted runners.
+          install -d build/ios-arm64/sysroot/lib
+          install -m 755 "$RUNNER_TEMP/official/Payload/Husk.app/Frameworks/libANGLE-shared.dylib" build/ios-arm64/sysroot/lib/libANGLE-shared.dylib
+          nm -gU build/ios-arm64/sysroot/lib/libANGLE-shared.dylib > "$RUNNER_TEMP/angle-symbols.txt"
+          grep -Eq '[[:space:]]_eglGetProcAddress
+          rm -rf build/java-runtime build/android-system
+          cp -R "$RUNNER_TEMP/official/Payload/Husk.app/java-runtime" build/java-runtime
+          cp -R "$RUNNER_TEMP/official/Payload/Husk.app/android-system" build/android-system
+          test -f build/java-runtime/husk-framework.dex
+          du -sh build/java-runtime build/android-system
+
+      # Husk's own Java framework (husk-framework.dex) is source in this repo, so it is built here rather than taken from
+      # the release: HuskPatch changes it (Material You colours, husk/DynamicColors.java).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build Husk's Java framework
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/r8.jar" https://dl.google.com/android/maven2/com/android/tools/r8/8.5.35/r8-8.5.35.jar
+          HUSK_JDK="$JAVA_HOME" HUSK_D8="$RUNNER_TEMP/r8.jar" ./src/java-framework/build.sh "$PWD/build/java-runtime/husk-framework.dex"
+          ls -la build/java-runtime/husk-framework.dex
+
+      - name: Build
+        run: ./scripts/ci_build.sh "$PWD/build/Husk.ipa"
+
+      - name: Check the IPA carries the Java runtime
+        run: |
+          n=$(unzip -l build/Husk.ipa | grep -c "Payload/Husk.app/java-runtime/") || true
+          echo "java-runtime files in the IPA: $n"
+          test "$n" -gt 10
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Husk-ipa
+          path: |
+            build/Husk.ipa
+            build/Husk.tipa
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build/logs
+            /tmp/husk_ipa/build.log
+          if-no-files-found: ignore
+ "$RUNNER_TEMP/angle-symbols.txt"
           rm -rf build/java-runtime build/android-system
           cp -R "$RUNNER_TEMP/official/Payload/Husk.app/java-runtime" build/java-runtime
           cp -R "$RUNNER_TEMP/official/Payload/Husk.app/android-system" build/android-system
