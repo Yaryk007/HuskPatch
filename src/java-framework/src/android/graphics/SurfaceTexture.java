@@ -13,13 +13,14 @@ public class SurfaceTexture {
     private final Object mLock = new Object();
     private int mW, mH;
     private Bitmap mFront, mBack;
-    private Canvas mBackCanvas;
+    private Canvas mFrontCanvas, mBackCanvas;
+    private boolean mViewFramePending;
     private boolean mLocked, mReleased;
     private long mTimestamp, mLatchedTimestamp, mSerial, mUploaded = -1;
     private OnFrameAvailableListener mListener;
     private android.os.Handler mHandler;
     /** The TextureView showing this texture, told when a frame arrives. */
-    public android.view.View huskView;
+    public volatile android.view.View huskView;
     public SurfaceTexture(int texName) { this(texName, false); }
     public SurfaceTexture(int texName, boolean singleBufferMode) { mTex = texName; }
     public SurfaceTexture(boolean singleBufferMode) { mTex = 0; }
@@ -45,8 +46,9 @@ public class SurfaceTexture {
             if (mBack == null || mBack.getWidth() != w || mBack.getHeight() != h) {
                 if (mBackCanvas != null) mBackCanvas.huskRelease();
                 mBack = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                mBackCanvas = new Canvas(mBack);
+                mBackCanvas = null;
             }
+            if (mBackCanvas == null) mBackCanvas = new Canvas(mBack);
             mLocked = true;
             mBackCanvas.save();
             if (dirty != null) mBackCanvas.clipRect(dirty);
@@ -56,37 +58,97 @@ public class SurfaceTexture {
     public void huskPost(Canvas c) { huskPost(c, System.nanoTime()); }
     public void huskPost(Canvas c, long timestampNs) {
         synchronized (mLock) {
-            if (!mLocked) return;
-            mBackCanvas.restore();
-            Bitmap f = mFront; mFront = mBack; mBack = f;
-            if (mBack != null && (mBack.getWidth() != mFront.getWidth() || mBack.getHeight() != mFront.getHeight())) mBack = null;
-            mBackCanvas = mBack != null ? new Canvas(mBack) : null;
-            mLocked = false; mTimestamp = timestampNs; mSerial++;
+            if (!mLocked || c != mBackCanvas) return;
+            c.restore();
+            if (!mReleased) publishLocked(timestampNs);
+            mLocked = false;
             mLock.notifyAll();
         }
-        android.view.View v = huskView;
-        if (v != null) v.postInvalidate();
-        OnFrameAvailableListener l = mListener; android.os.Handler h = mHandler;
+        notifyFrame();
+    }
+
+    /** EGL previews can capture straight into a reusable bitmap. Every pixel is replaced, in display row order. */
+    public boolean huskCaptureGL(int width, int height) {
+        Bitmap frame;
+        synchronized (mLock) {
+            if (mReleased) return false;
+            if (mLocked) return true;
+            if (mBack == null || mBack.getWidth() != width || mBack.getHeight() != height) {
+                if (mBackCanvas != null) mBackCanvas.huskRelease();
+                mBack = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                mBackCanvas = null;
+            }
+            frame = mBack;
+            mLocked = true;
+        }
+        boolean posted = false;
+        try {
+            posted = husk.EGLNative.readSurfaceBitmap(frame);
+            if (posted) frame.huskTouched();
+        } finally {
+            synchronized (mLock) {
+                if (posted && !mReleased) publishLocked(System.nanoTime());
+                mLocked = false;
+                mLock.notifyAll();
+            }
+        }
+        if (posted) notifyFrame();
+        return posted;
+    }
+
+    private void publishLocked(long timestampNs) {
+        Bitmap old = mFront;
+        mFront = mBack;
+        mBack = old;
+        Canvas oldCanvas = mFrontCanvas;
+        mFrontCanvas = mBackCanvas;
+        mBackCanvas = oldCanvas;
+        mTimestamp = timestampNs;
+        mSerial++;
+    }
+
+    private void notifyFrame() {
+        android.view.View view;
+        synchronized (mLock) {
+            view = mReleased || mViewFramePending ? null : huskView;
+            if (view != null) mViewFramePending = true;
+        }
+        if (view != null) view.postOnAnimation(() -> {
+            synchronized (mLock) { mViewFramePending = false; }
+            if (huskView == view && !isReleased()) view.invalidate();
+        });
+        OnFrameAvailableListener l = mListener;
+        android.os.Handler h = mHandler;
         if (l != null && h != null) h.post(() -> l.onFrameAvailable(this));
     }
-    public boolean huskValid() { return !mReleased; }
+
+    public boolean huskValid() { return !isReleased(); }
     private Bitmap mStage;
-    /** A native producer's frame (husk-tl-egl.c's TextureView windows, ANativeWindow_lock): w x h RGBA at addr, bottom row first when flip. */
+    /** Native SurfaceTexture producers provide RGBA; flip only when their rows start at the bottom. */
     public void huskPostRgba(long addr, int w, int h, boolean flip) {
         if (mStage == null || mStage.getWidth() != w || mStage.getHeight() != h) mStage = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         mStage.huskSetRgba(addr);
         Canvas c = huskLock(null);
         if (c == null) return;
+        int save = c.save();
         try {
-            c.save();
             if (flip) c.scale(1, -1, c.getWidth() / 2f, c.getHeight() / 2f);
             c.drawColor(0, PorterDuff.Mode.CLEAR);
             c.drawBitmap(mStage, null, new Rect(0, 0, c.getWidth(), c.getHeight()), null);
-            c.restore();
-        } finally { huskPost(c); }
+        } finally {
+            c.restoreToCount(save);
+            huskPost(c);
+        }
     }
-    /** The latest frame (null before the first). */
-    public Bitmap huskFront() { synchronized (mLock) { return mFront; } }
+
+    /** Draw under the frame lock so its bitmap cannot become the producer's back buffer mid-draw. */
+    public long huskDrawFront(Canvas canvas, Rect destination, Paint paint) {
+        synchronized (mLock) {
+            if (mFront == null) return -1;
+            canvas.drawBitmap(mFront, null, destination, paint);
+            return mSerial;
+        }
+    }
     public void updateTexImage() {
         synchronized (mLock) {
             if (mReleased) throw new IllegalStateException("updateTexImage on a released SurfaceTexture");

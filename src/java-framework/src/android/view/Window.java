@@ -112,7 +112,10 @@ public class Window {
     public void setType(int t) { mAttrs.type = t; }
     public void setFormat(int f) { mAttrs.format = f; }
     public void setWindowAnimations(int a) { mAttrs.windowAnimations = a; }
-    public void setSoftInputMode(int m) { mSoftInputSet = true; mAttrs.softInputMode = m; }
+    public void setSoftInputMode(int m) {
+        mSoftInputSet = true;
+        if (mAttrs.softInputMode != m) { mAttrs.softInputMode = m; dispatchAttrs(); }
+    }
     public void setDimAmount(float a) { mAttrs.dimAmount = a; dispatchAttrs(); }
     public void setBackgroundBlurRadius(int r) {}
     public void setElevation(float e) {}

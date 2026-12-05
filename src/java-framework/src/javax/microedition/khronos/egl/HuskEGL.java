@@ -12,8 +12,7 @@ final class HuskEGL implements EGL11 {
         long handle; int w, h; android.view.SurfaceView view;
         android.view.Surface encoder;
         long timestampNs = -1;
-        android.graphics.SurfaceTexture texture;           /* a TextureView's: each swap reads the frame back into it */
-        java.nio.ByteBuffer pixels; android.graphics.Bitmap frame;
+        android.graphics.SurfaceTexture texture;
     }
     static final class Context extends EGLContext {
         long handle; int version;
@@ -134,7 +133,7 @@ final class HuskEGL implements EGL11 {
             target.timestampNs = -1;
             return true;
         }
-        if (s instanceof Surface && ((Surface) s).texture != null && ((Surface) s).handle != 0) return readBack((Surface) s);
+        if (s instanceof Surface && ((Surface) s).texture != null && ((Surface) s).handle != 0) return ((Surface) s).texture.huskCaptureGL(((Surface) s).w, ((Surface) s).h);
         if (render() || !(s instanceof Surface) || ((Surface) s).handle == 0) return true;
         Surface su = (Surface) s;
         Object[] cur = sCurrent.get();
@@ -166,22 +165,4 @@ final class HuskEGL implements EGL11 {
     public boolean eglWaitNative(int engine, Object bindTarget) { return true; }
     public boolean eglCopyBuffers(EGLDisplay d, EGLSurface s, Object target) { return true; }
     public EGLSurface eglCreatePixmapSurface(EGLDisplay d, EGLConfig c, Object pixmap, int[] attribs) { return EGL_NO_SURFACE; }
-    /* a TextureView's frame: read back while its context is current, flipped (GL rows run bottom-up), and posted to the texture */
-    private static boolean readBack(Surface su) {
-        int w = su.w, h = su.h;
-        if (su.pixels == null || su.pixels.capacity() != w * h * 4) su.pixels = java.nio.ByteBuffer.allocateDirect(w * h * 4).order(java.nio.ByteOrder.nativeOrder());
-        su.pixels.clear();
-        if (!husk.EGLNative.readSurface(w, h, su.pixels)) return false;
-        su.pixels.rewind();
-        if (su.frame == null || su.frame.getWidth() != w || su.frame.getHeight() != h) su.frame = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
-        su.frame.copyPixelsFromBuffer(su.pixels);
-        android.graphics.Canvas c = su.texture.huskLock(null);
-        if (c == null) return true;
-        try {
-            c.save(); c.scale(1, -1, c.getWidth() / 2f, c.getHeight() / 2f);
-            c.drawBitmap(su.frame, null, new android.graphics.Rect(0, 0, c.getWidth(), c.getHeight()), null);
-            c.restore();
-        } finally { su.texture.huskPost(c); }
-        return true;
-    }
 }

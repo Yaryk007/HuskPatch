@@ -61,7 +61,29 @@ public final class ViewRoot implements ViewParent {
         scheduleFrame();
         return r;
     }
+    /** A dialog that fits system windows is measured inside the available area. */
+    private boolean fitDialogToDisplay() {
+        if (!(mView instanceof DecorView) || mLp.type != WindowManager.LayoutParams.TYPE_APPLICATION) return false;
+        Window window = ((DecorView) mView).getWindowHusk();
+        return window.getCallback() instanceof android.app.Dialog && window.huskDecorFits();
+    }
+
+    private Rect layoutArea(int sw, int sh, boolean fitDialog) {
+        if (!fitDialog) return new Rect(0, 0, sw, sh);
+        WindowManager.LayoutParams attrs = windowAttrs();
+        boolean avoidIme = (attrs.softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST) !=
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+        int bottom = avoidIme ? Math.max(sInsets[3], sImeBottom) : sInsets[3];
+        return new Rect(sInsets[0], sInsets[1], Math.max(sInsets[0] + 1, sw - sInsets[2]),
+            Math.max(sInsets[1] + 1, sh - bottom));
+    }
+
     private WindowInsets computeInsets() {
+        if (fitDialogToDisplay()) {
+            Rect area = layoutArea(screenW(), screenH(), true);
+            int ime = Math.max(0, sImeBottom - (screenH() - area.bottom));
+            return WindowInsets.huskOf(0, 0, 0, 0, ime, null);
+        }
         boolean full = mLp.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION || mLp.type == WindowManager.LayoutParams.TYPE_APPLICATION;
         if (!full) return WindowInsets.huskOf(0, 0, 0, 0, Math.max(0, sImeBottom - (screenH() - mY - mH)), null);
         if (!barsHidden()) {
@@ -127,7 +149,7 @@ public final class ViewRoot implements ViewParent {
         }
         scheduleFrame();
     }
-    public void setLayoutParams(WindowManager.LayoutParams lp) { mLp.copyFrom(lp); mView.setLayoutParams(mLp); mLayoutRequested = true; scheduleFrame(); }
+    public void setLayoutParams(WindowManager.LayoutParams lp) { mLp.copyFrom(lp); mView.setLayoutParams(mLp); requestApplyInsets(); }
     public WindowManager.LayoutParams layoutParams() { return mLp; }
     private boolean focusable() { return (mLp.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0; }
 
@@ -266,6 +288,14 @@ public final class ViewRoot implements ViewParent {
         android.util.Log.d("ViewDump", b.toString());
         if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) dump(g.getChildAt(i), depth + 1); }
     }
+    private static int windowMeasureSpec(int requested, int available, boolean constrain) {
+        if (requested == ViewGroup.LayoutParams.MATCH_PARENT)
+            return View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.EXACTLY);
+        if (requested == ViewGroup.LayoutParams.WRAP_CONTENT)
+            return View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.AT_MOST);
+        return View.MeasureSpec.makeMeasureSpec(constrain ? Math.min(requested, available) : requested, View.MeasureSpec.EXACTLY);
+    }
+
     private void performLayout() {
         int sw = screenW(), sh = screenH();
         if (mInsetsDirty || mFirst) {
@@ -279,27 +309,29 @@ public final class ViewRoot implements ViewParent {
         mLayoutRequested = false;
         mInLayout = true;
         try {
-            int ws, hs;
             int lw = mLp.width, lh = mLp.height;
-            int maxW = sw, maxH = sh;
-            if (lw == ViewGroup.LayoutParams.MATCH_PARENT) ws = View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.EXACTLY);
-            else if (lw == ViewGroup.LayoutParams.WRAP_CONTENT) ws = View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST);
-            else ws = View.MeasureSpec.makeMeasureSpec(lw, View.MeasureSpec.EXACTLY);
-            if (lh == ViewGroup.LayoutParams.MATCH_PARENT) hs = View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.EXACTLY);
-            else if (lh == ViewGroup.LayoutParams.WRAP_CONTENT) hs = View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST);
-            else hs = View.MeasureSpec.makeMeasureSpec(lh, View.MeasureSpec.EXACTLY);
-            mView.measure(ws, hs);
-            int w = mView.getMeasuredWidth(), h = mView.getMeasuredHeight();
-            // where the window goes: gravity and offsets for windows that do not fill the screen (dialogs, popups, toasts)
+            boolean fitDialog = fitDialogToDisplay();
+            Rect area = layoutArea(sw, sh, fitDialog);
             int g = mLp.gravity;
+            int maxW = Math.max(1, area.width()), maxH = Math.max(1, area.height());
+            mView.measure(windowMeasureSpec(lw, maxW, fitDialog), windowMeasureSpec(lh, maxH, fitDialog));
+            int w = mView.getMeasuredWidth(), h = mView.getMeasuredHeight();
             Rect out = new Rect();
-            if (g == 0 && (lw != ViewGroup.LayoutParams.MATCH_PARENT || lh != ViewGroup.LayoutParams.MATCH_PARENT)) g = Gravity.TOP | Gravity.LEFT;
-            if (g == 0) out.set(0, 0, w, h);
-            else {
-                Rect area = new Rect(0, 0, sw, sh);
-                if (mLp.type >= 1000 || (mLp.flags & WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS) == 0 && mLp.type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION)
+            if (g == 0 && (fitDialog || lw != ViewGroup.LayoutParams.MATCH_PARENT || lh != ViewGroup.LayoutParams.MATCH_PARENT))
+                g = Gravity.TOP | Gravity.LEFT;
+            if (g == 0) {
+                out.set(0, 0, w, h);
+            } else {
+                if (!fitDialog && (mLp.type >= WindowManager.LayoutParams.FIRST_SUB_WINDOW ||
+                    ((mLp.flags & WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS) == 0 &&
+                    mLp.type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION)))
                     area.set(sInsets[0], sInsets[1], sw - sInsets[2], sh - Math.max(sInsets[3], sImeBottom));
                 Gravity.apply(g, w, h, area, mLp.x, mLp.y, out);
+            }
+            if (fitDialog) {
+                int x = Math.max(area.left, Math.min(out.left, area.right - w));
+                int y = Math.max(area.top, Math.min(out.top, area.bottom - h));
+                out.offset(x - out.left, y - out.top);
             }
             mX = out.left; mY = out.top; mW = w; mH = h;
             mView.layout(0, 0, w, h);

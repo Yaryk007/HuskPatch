@@ -177,12 +177,12 @@ final class TLUnityUIView: UIView, UIKeyInput {
     ///
     /// Husk used to hand apps the whole of iOS's safe area, and their windows filled what they were kept out of with
     /// the theme's background or bar colours: a grey band over the game by the notch and along the far edge in
-    /// landscape, and grey strips top and bottom in portrait. Landscape now gets the whole screen, as an Android game in
-    /// immersive mode does. Portrait keeps only the status bar strip, where AndroidStatusBar is drawn.
+    /// landscape, and grey strips top and bottom in portrait. In portrait the Android window manager uses the top and bottom
+    /// safe-area insets when laying out dialogs and non-immersive controls.
     var appInsets: UIEdgeInsets {
         guard !windowed, let window else { return .zero }
         if bounds.width > bounds.height { return .zero }
-        return UIEdgeInsets(top: window.safeAreaInsets.top, left: 0, bottom: 0, right: 0)
+        return UIEdgeInsets(top: window.safeAreaInsets.top, left: 0, bottom: window.safeAreaInsets.bottom, right: 0)
     }
 
     @objc private func edgeSwiped(_ g: UIScreenEdgePanGestureRecognizer) {
@@ -871,6 +871,7 @@ struct TLCocosAttemptView: View {
     @AppStorage("husk.tl.unity.showLog") private var showLogSetting = false
     @AppStorage(TranslationLayer.devInfoKey) private var devInfo = false
     @AppStorage(Material3.key) private var material3 = false
+    @AppStorage(TLAppAppearance.key) private var appearance = TLAppAppearance.android
     @State private var stats = "starting"
     @ObservedObject private var pads = HuskGamepads.shared
     @StateObject private var virtualPad = VirtualPad()
@@ -897,6 +898,7 @@ struct TLCocosAttemptView: View {
     private var engine: TLNativeEngine { app.screenEngine }
     private var dataDir: String { app.nativeDataDir }
     private var portrait: Bool { app.drawsPortrait(settings) }
+    private var useNativeStatusBar: Bool { appearance.usesNativeChrome && portrait && (engine == .java || engine == .flutter) }
 
     /// Whether an on-screen controller may be offered: not when the game's settings say never, not while a real one is connected, and
     /// without "Always" only for Unreal, whose menus answer nothing else.
@@ -941,7 +943,7 @@ struct TLCocosAttemptView: View {
                 }
             }
             // HuskPatch: Android's status bar in the strip a Java or Flutter app is kept out of in portrait.
-            if portrait, engine == .java || engine == .flutter {
+            if !useNativeStatusBar, portrait, engine == .java || engine == .flutter {
                 AndroidStatusBar(material: material3)
             }
             if !uiHidden {
@@ -972,8 +974,8 @@ struct TLCocosAttemptView: View {
                 .transition(.opacity)
             }
         }
-        .statusBarHidden(true)
-        .huskHideSystemOverlays()
+        .statusBarHidden(!useNativeStatusBar)
+        .huskHideSystemOverlays(!useNativeStatusBar)
         // Swipes near the edges are the game's.
         .huskDefersSystemGestures(on: .all)
         .onAppear {
@@ -1102,7 +1104,8 @@ struct TLCocosAttemptView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 30)
-        .background(Color(white: 0.08))
+        .tlAppSurface(appearance, fallback: Color(white: 0.08), radius: appearance.usesNativeChrome ? 15 : 0)
+        .padding(.horizontal, appearance.usesNativeChrome ? 8 : 0)
     }
 
     private var logPanel: some View {
