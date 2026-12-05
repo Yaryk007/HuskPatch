@@ -256,6 +256,9 @@ private struct FileRows: View {
     var onRename: ((FileItem) -> Void)?
     var onDelete: ((FileItem) -> Void)?
     @State private var share: URL?
+    @State private var savingVideo = false
+    @State private var showPhotosResult = false
+    @State private var photosResult = ""
 
     var body: some View {
         LazyVStack(spacing: 0) {
@@ -268,6 +271,10 @@ private struct FileRows: View {
                 }
                 .buttonStyle(AndroidRippleStyle())
                 .contextMenu {
+                    if !f.folder, AndroidFilesApp.Category.videos.matches(f.url) {
+                        Button { saveVideo(f.url) } label: { Label("Save to iPhone Photos", systemImage: "photo.badge.arrow.down") }
+                            .disabled(savingVideo)
+                    }
                     if !f.folder { Button { share = f.url } label: { Label("Share", systemImage: "square.and.arrow.up") } }
                     if let onRename { Button { onRename(f) } label: { Label("Rename", systemImage: "pencil") } }
                     Button { UIPasteboard.general.string = f.url.path } label: { Label("Copy path", systemImage: "doc.on.doc") }
@@ -276,6 +283,24 @@ private struct FileRows: View {
             }
         }
         .sheet(item: Binding(get: { share.map(IdentifiedURL.init) }, set: { share = $0?.url })) { ShareSheet(items: [$0.url]) }
+        .alert(photosResult, isPresented: $showPhotosResult) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func saveVideo(_ url: URL) {
+        guard !savingVideo else { return }
+        savingVideo = true
+        Task { @MainActor in
+            do {
+                try await AndroidDocuments.saveVideoToPhotos(url)
+                photosResult = "Video saved to Photos"
+            } catch {
+                photosResult = "Couldn't save video to Photos. \(error.localizedDescription)"
+            }
+            savingVideo = false
+            showPhotosResult = true
+        }
     }
 }
 

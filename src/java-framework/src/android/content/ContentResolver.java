@@ -24,7 +24,11 @@ public class ContentResolver {
         if (authorities == null) return;
         synchronized (sProviders) { for (String a : authorities.split(";")) sProviders.put(a.trim(), p); }
     }
-    private static ContentProvider provider(Uri u) { if (u == null || !SCHEME_CONTENT.equals(u.getScheme())) return null; return byAuthority(u.getAuthority()); }
+    private static ContentProvider provider(Uri u) {
+        if (u == null || !SCHEME_CONTENT.equals(u.getScheme())) return null;
+        ContentProvider p = byAuthority(u.getAuthority());
+        return p == null && husk.VideoMedia.handles(u) ? husk.VideoMedia.INSTANCE : p;
+    }
     private static ContentProvider byAuthority(String a) { ContentProvider p; synchronized (sProviders) { p = sProviders.get(a); } return p != null ? p : husk.GmsProviders.forAuthority(a); }
     public final ContentProviderClient acquireContentProviderClient(Uri u) { ContentProvider p = provider(u); return p == null ? null : new ContentProviderClient(p); }
     public final ContentProviderClient acquireContentProviderClient(String a) { ContentProvider p = byAuthority(a); return p == null ? null : new ContentProviderClient(p); }
@@ -95,6 +99,7 @@ public class ContentResolver {
             return r.openRawResource(id);
         }
         ContentProvider p = provider(u);
+        if (p == husk.VideoMedia.INSTANCE) return husk.VideoMedia.INSTANCE.inputStream(u);
         if (p != null) {
             android.content.res.AssetFileDescriptor fd = p.openAssetFile(u, "r");
             if (fd == null) throw new java.io.FileNotFoundException(u.toString());
@@ -108,6 +113,7 @@ public class ContentResolver {
         if (SCHEME_FILE.equals(s) || s == null) return new java.io.FileOutputStream(u.getPath(), mode.contains("a"));
         ContentProvider p = provider(u);
         if (p == husk.Documents.Provider.INSTANCE) return husk.Documents.outputStream(u, mode);
+        if (p == husk.VideoMedia.INSTANCE) return husk.VideoMedia.INSTANCE.outputStream(u, mode);
         if (p != null) {
             android.os.ParcelFileDescriptor pfd = p.openFile(u, mode);
             if (pfd != null) return new java.io.FileOutputStream(pfd.getFileDescriptor());

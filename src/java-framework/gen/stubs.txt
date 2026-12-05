@@ -428,7 +428,6 @@ android.media.MediaRoute2Info
 android.media.MediaRoute2ProviderService
 android.media.MediaRouter
 android.media.MediaRouter2
-android.media.MediaScannerConnection
 android.media.MediaSync
 android.media.MediaSyncEvent
 android.media.MicrophoneDirection
