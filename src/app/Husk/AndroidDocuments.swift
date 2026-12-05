@@ -189,6 +189,10 @@ final class AndroidDocumentPicker: NSObject {
     private var previewing: URL?
 
     func export(_ url: URL, mode: Int32) {
+        if mode == 3 {
+            Task { await saveGalleryVideo(url) }
+            return
+        }
         guard FileManager.default.fileExists(atPath: url.path), let top = Self.topController() else { return }
         switch mode {
         case 0:
@@ -207,6 +211,31 @@ final class AndroidDocumentPicker: NSObject {
             }
             top.present(sheet, animated: true)
         }
+    }
+
+    private func saveGalleryVideo(_ url: URL) async {
+        let file = url.resolvingSymlinksInPath().standardizedFileURL
+        let roots = [TranslationLayer.sharedStorage, TranslationLayer.root]
+        guard roots.contains(where: { file.path.hasPrefix($0.resolvingSymlinksInPath().standardizedFileURL.path + "/") }),
+              let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .movie) else {
+            HuskLog.log("docs", "Rejected video import outside Android storage or with an unsupported extension")
+            return
+        }
+        let title: String
+        let message: String?
+        do {
+            try await AndroidDocuments.saveVideoToPhotos(file)
+            title = "Saved to iPhone Photos"
+            message = nil
+        } catch {
+            title = "Couldn't save to iPhone Photos"
+            message = error.localizedDescription
+        }
+        HuskLog.log("docs", message.map { "\(title). \($0)" } ?? title)
+        guard let top = Self.topController(), !(top is UIAlertController) else { return }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        top.present(alert, animated: true)
     }
 
     static func topController() -> UIViewController? {

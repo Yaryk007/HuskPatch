@@ -89,7 +89,13 @@ public final class ContextImpl extends Context {
         }
     }
     @Override public void startActivity(Intent i) { AppRunner.startActivity(this, i, -1, null); }
-    @Override public void sendBroadcast(Intent i) { Broadcasts.send(this, i); }
+    @Override public void sendBroadcast(Intent i) {
+        android.net.Uri data = i.getData();
+        if (Intent.ACTION_MEDIA_SCANNER_SCAN_FILE.equals(i.getAction()) && data != null && "file".equals(data.getScheme())) {
+            VideoMedia.scan(data.getPath(), i.getType());
+        }
+        Broadcasts.send(this, i);
+    }
     @Override public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) { return Broadcasts.register(r, f); }
     @Override public void unregisterReceiver(BroadcastReceiver r) { Broadcasts.unregister(r); }
     @Override public ComponentName startService(Intent s) { return Services.start(this, s); }
