@@ -26,6 +26,7 @@
 #include <time.h>
 
 #include "husk-tl-dvm-internal.h"
+#include "husk-tl-dvm-gl.h"
 #include "husk-tl-internal.h"
 
 #pragma clang diagnostic push
@@ -82,6 +83,7 @@ static void *mixer_main(void *arg)
 {
     (void)arg;
     pthread_setname_np("husk-mixer");
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     static int32_t acc[BLOCK * 2];
     static int16_t out[BLOCK * 2];
     for (;;) {
@@ -286,44 +288,68 @@ NAT(A_trackWrite)
     *ret = I(w * ch);
     return true;
 }
+static int stream_write_bytes(int id, const uint8_t *src, int bytes, int fmt, bool blocking)
+{
+    pthread_mutex_lock(&M.mu);
+    stream *s = S(id);
+    int ch = s ? s->channels : 0;
+    pthread_mutex_unlock(&M.mu);
+    if (!ch || !src || bytes <= 0) return 0;
+    int sample_bytes = fmt == 3 ? 1 : fmt == 4 ? 4 : 2;
+    int frame_bytes = sample_bytes * ch, frames = bytes / frame_bytes;
+    if (sample_bytes == 2 && (uintptr_t)src % _Alignof(int16_t) == 0)
+        return stream_write(id, (const int16_t *)src, frames, blocking) * frame_bytes;
+
+    int16_t pcm[BLOCK * 2];
+    int done = 0;
+    while (done < frames) {
+        int n = frames - done < BLOCK ? frames - done : BLOCK;
+        for (int i = 0; i < n * ch; i++) {
+            const uint8_t *sample = src + (size_t)done * frame_bytes + i * sample_bytes;
+            if (fmt == 3) {
+                pcm[i] = (int16_t)((sample[0] - 128) * 256);
+            } else if (fmt == 4) {
+                float value;
+                memcpy(&value, sample, sizeof(value));
+                pcm[i] = !isfinite(value) ? 0 : value <= -1.0f ? -32768 :
+                         value >= 1.0f ? 32767 : (int16_t)(value * 32767.0f);
+            } else {
+                memcpy(&pcm[i], sample, sizeof(pcm[i]));
+            }
+        }
+        int wrote = stream_write(id, pcm, n, blocking);
+        done += wrote;
+        if (wrote < n) break;
+    }
+    return done * frame_bytes;
+}
 NAT(A_trackWriteBytes)
 {
     (void)self;
-    jobj *arr = a[1].l; int off = a[2].i, n = a[3].i, fmt = a[4].i;
-    stream *s = S(a[0].i);
-    if (!s || !arr || off < 0 || n <= 0 || (uint32_t)(off + n) > arr->arr.len) { *ret = I(0); return true; }
-    const uint8_t *src = (const uint8_t *)arr->arr.data + off;
-    int ch = s->channels, w;
-    if (fmt == 3) {                                                /* 8-bit unsigned */
-        int16_t *tmp = malloc((size_t)n * 2);
-        for (int i = 0; i < n; i++) tmp[i] = (int16_t)((src[i] - 128) << 8);
-        w = stream_write(a[0].i, tmp, n / ch, a[5].z) * ch;
-        free(tmp);
-    } else if (fmt == 4) {                                         /* float */
-        int k = n / 4; int16_t *tmp = malloc((size_t)k * 2); const float *f = (const float *)src;
-        for (int i = 0; i < k; i++) tmp[i] = clamp16((int)(f[i] * 32767.0f));
-        w = stream_write(a[0].i, tmp, k / ch, a[5].z) * ch * 4;
-        free(tmp);
-    } else w = stream_write(a[0].i, (const int16_t *)src, n / 2 / ch, a[5].z) * ch * 2;
-    *ret = I(w);
+    jobj *arr = a[1].l; int off = a[2].i, n = a[3].i;
+    if (!arr || off < 0 || n <= 0 || (uint64_t)off + (uint64_t)n > arr->arr.len) { *ret = I(0); return true; }
+    *ret = I(stream_write_bytes(a[0].i, (const uint8_t *)arr->arr.data + off, n, a[4].i, a[5].z));
+    return true;
+}
+NAT(A_trackWriteBuffer)
+{
+    (void)self;
+    const uint8_t *src = gl_buffer(a[1].l);
+    *ret = I(src ? stream_write_bytes(a[0].i, src, a[2].i, a[3].i, a[4].z) : -2);
     return true;
 }
 NAT(A_trackWriteFloat)
 {
     (void)self;
     jobj *arr = a[1].l; int off = a[2].i, n = a[3].i;
-    stream *s = S(a[0].i);
-    if (!s || !arr || off < 0 || n <= 0 || (uint32_t)(off + n) > arr->arr.len) { *ret = I(0); return true; }
-    const float *f = (const float *)arr->arr.data + off;
-    int16_t *tmp = malloc((size_t)n * 2);
-    for (int i = 0; i < n; i++) tmp[i] = clamp16((int)(f[i] * 32767.0f));
-    int ch = s->channels;
-    *ret = I(stream_write(a[0].i, tmp, n / ch, a[4].z) * ch);
-    free(tmp);
+    if (!arr || off < 0 || n <= 0 || n > INT32_MAX / 4 ||
+        (uint64_t)off + (uint64_t)n > arr->arr.len) { *ret = I(0); return true; }
+    const uint8_t *src = (const uint8_t *)arr->arr.data + (size_t)off * 4;
+    *ret = I(stream_write_bytes(a[0].i, src, n * 4, 4, a[4].z) / 4);
     return true;
 }
 NAT(A_trackPlay) { (void)self; (void)ret; pthread_mutex_lock(&M.mu); stream *s = S(a[0].i); if (s) { s->playing = a[1].z; pthread_cond_broadcast(&M.room); if (s->playing) pthread_cond_signal(&M.work); } pthread_mutex_unlock(&M.mu); return true; }
-NAT(A_trackFlush) { (void)self; (void)ret; pthread_mutex_lock(&M.mu); stream *s = S(a[0].i); if (s) { s->count = 0; pthread_cond_broadcast(&M.room); } pthread_mutex_unlock(&M.mu); return true; }
+NAT(A_trackFlush) { (void)self; (void)ret; pthread_mutex_lock(&M.mu); stream *s = S(a[0].i); if (s) { s->head = s->count = 0; s->pos = 0; s->prev[0] = s->prev[1] = 0; pthread_cond_broadcast(&M.room); } pthread_mutex_unlock(&M.mu); return true; }
 NAT(A_trackVolume) { (void)self; (void)ret; pthread_mutex_lock(&M.mu); stream *s = S(a[0].i); if (s) { s->l = a[1].f; s->r = a[2].f; } pthread_mutex_unlock(&M.mu); return true; }
 NAT(A_trackPosition)
 {
@@ -449,6 +475,7 @@ static const struct { const char *name, *sig; dvm_native_fn fn; } k_audio[] = {
     { "trackOpen", "(II)I", A_trackOpen },
     { "trackWrite", "(I[SIIZ)I", A_trackWrite },
     { "trackWriteBytes", "(I[BIIIZ)I", A_trackWriteBytes },
+    { "trackWriteBuffer", "(ILjava/nio/ByteBuffer;IIZ)I", A_trackWriteBuffer },
     { "trackWriteFloat", "(I[FIIZ)I", A_trackWriteFloat },
     { "trackPlay", "(IZ)V", A_trackPlay },
     { "trackFlush", "(I)V", A_trackFlush },

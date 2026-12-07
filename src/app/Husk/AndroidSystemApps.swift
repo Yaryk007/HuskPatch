@@ -135,7 +135,7 @@ struct SystemAppBar<Actions: View>: View {
                     .accessibilityLabel("Back")
                 }
                 if !large {
-                    Text(title).font(.system(size: 22, weight: .regular, design: .rounded)).lineLimit(1)
+                    Text(title).font(.system(size: 22, weight: .regular)).lineLimit(1)
                         .padding(.leading, onBack == nil ? 12 : 0)
                 }
                 Spacer(minLength: 0)
@@ -145,7 +145,7 @@ struct SystemAppBar<Actions: View>: View {
             .padding(.horizontal, 4)
             if large {
                 Text(title)
-                    .font(.system(size: 34, weight: .regular, design: .rounded))
+                    .font(.system(size: 34, weight: .regular))
                     .padding(.horizontal, 20)
                     .padding(.bottom, 12)
             }
@@ -189,7 +189,7 @@ struct AndroidFAB: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.system(size: large ? 30 : 22, weight: .semibold))
-                if let label { Text(label).font(.system(size: 16, weight: .semibold, design: .rounded)) }
+                if let label { Text(label).font(.system(size: 16, weight: .semibold)) }
             }
             .foregroundStyle(Color(uiColor: Material3.onPrimaryContainer))
             .padding(.horizontal, label == nil ? 0 : 20)
@@ -226,7 +226,7 @@ struct SystemNavigationBar<Tab: Hashable>: View {
                             Image(systemName: item.icon).font(.system(size: 19, weight: selected ? .semibold : .regular))
                         }
                         .frame(height: 32)
-                        Text(item.title).font(.system(size: 12, weight: selected ? .bold : .medium, design: .rounded))
+                        Text(item.title).font(.system(size: 12, weight: selected ? .bold : .medium))
                     }
                     .foregroundStyle(Color(uiColor: selected ? Material3.onSurface : Material3.onSurfaceVariant))
                     .frame(maxWidth: .infinity)
@@ -253,9 +253,9 @@ struct SystemListRow<Leading: View, Trailing: View>: View {
         HStack(spacing: 16) {
             leading
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16, design: .rounded)).foregroundStyle(Color(uiColor: Material3.onSurface)).lineLimit(1)
+                Text(title).font(.system(size: 16)).foregroundStyle(Color(uiColor: Material3.onSurface)).lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 14, design: .rounded))
+                    Text(subtitle).font(.system(size: 14))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant)).lineLimit(2)
                 }
             }
@@ -286,7 +286,7 @@ struct AndroidLetterAvatar: View {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Text(name.trimmingCharacters(in: .whitespaces).first.map { String($0).uppercased() } ?? "#")
-                    .font(.system(size: size * 0.42, weight: .medium, design: .rounded))
+                    .font(.system(size: size * 0.42, weight: .medium))
                     .foregroundStyle(Color(uiColor: Material3.tone(tint, 30)))
                     .frame(width: size, height: size)
                     .background(Color(uiColor: Material3.tone(tint, 88)))
@@ -310,7 +310,7 @@ struct SystemEmptyState: View {
                 .frame(width: 96, height: 96)
                 .background(Color(uiColor: Material3.secondaryContainer), in: Circle())
             Text(text)
-                .font(.system(size: 16, design: .rounded))
+                .font(.system(size: 16))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 .multilineTextAlignment(.center)
         }

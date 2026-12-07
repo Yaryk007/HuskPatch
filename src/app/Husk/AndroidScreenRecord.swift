@@ -115,7 +115,7 @@ struct ScreenRecordDialog: View {
                         .font(.system(size: 28, weight: .medium))
                         .foregroundStyle(Color(uiColor: Material3.error))
                     Text("Record your screen?")
-                        .font(.system(size: 24, design: .rounded))
+                        .font(.system(size: 24))
                         .multilineTextAlignment(.center)
 
                     Menu {
@@ -124,7 +124,7 @@ struct ScreenRecordDialog: View {
                     } label: {
                         HStack {
                             Text(entireScreen ? "Record entire screen" : "Record one app")
-                                .font(.system(size: 15, weight: .medium, design: .rounded))
+                                .font(.system(size: 15, weight: .medium))
                             Spacer()
                             Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold))
                         }
@@ -143,7 +143,7 @@ struct ScreenRecordDialog: View {
                     Text(entireScreen
                          ? "While you're recording, Android has access to anything that's visible on your screen or played on your device. So be careful with things like passwords, payment details, messages, photos, and audio and video."
                          : "When you're recording an app, anything shown or played in that app is recorded. So be careful with things like passwords, payment details, messages, photos, and audio and video.")
-                        .font(.system(size: 13, design: .rounded))
+                        .font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -174,8 +174,8 @@ struct ScreenRecordDialog: View {
             Image(systemName: icon).font(.system(size: 17)).frame(width: 24)
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 15, weight: .medium, design: .rounded))
-                Text(subtitle).font(.system(size: 12, design: .rounded))
+                Text(title).font(.system(size: 15, weight: .medium))
+                Text(subtitle).font(.system(size: 12))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
             Spacer()
@@ -195,7 +195,7 @@ struct ScreenRecordChip: View {
                 HStack(spacing: 4) {
                     Circle().fill(.white).frame(width: 6, height: 6)
                     Text(String(format: "%d:%02d", s / 60, s % 60))
-                        .font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
+                        .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 8).frame(height: 20)

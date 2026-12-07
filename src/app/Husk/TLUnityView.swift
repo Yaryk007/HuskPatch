@@ -121,24 +121,18 @@ final class TLUnityUIView: UIView, UIKeyInput {
             let back = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwiped(_:)))
             back.edges = .left
             addGestureRecognizer(back)
-            // The keyboard covers the bottom of the app: its views are told (an adjustResize window shrinks above it).
-            for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
-                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                    self?.keyboardMoved(note)
-                }
-            }
         } else if engine == .flutter {
             TLUnityUIView.cocosView = self
             TLUnityUIView.installFlutterHandlers()
-            // Android's back gesture: a swipe in from the left edge.
             let back = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwiped(_:)))
             back.edges = .left
             addGestureRecognizer(back)
-            // The keyboard covers the bottom of the app: Flutter is told, and moves the focused field above it.
+        }
+        if engine == .java || engine == .flutter {
             for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
-                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                keyboardObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                     self?.keyboardMoved(note)
-                }
+                })
             }
         }
         // The GPU is not the app's while it is in the background: stop drawing, and carry on when it returns.
@@ -183,33 +177,52 @@ final class TLUnityUIView: UIView, UIKeyInput {
     ///
     /// Husk used to hand apps the whole of iOS's safe area, and their windows filled what they were kept out of with
     /// the theme's background or bar colours: a grey band over the game by the notch and along the far edge in
-    /// landscape, and grey strips top and bottom in portrait. Landscape now gets the whole screen, as an Android game in
-    /// immersive mode does. Portrait keeps only the status bar strip, where AndroidStatusBar is drawn.
+    /// landscape, and grey strips top and bottom in portrait. In portrait the Android window manager uses the top and bottom
+    /// safe-area insets when laying out dialogs and non-immersive controls.
     var appInsets: UIEdgeInsets {
         guard !windowed, let window else { return .zero }
         if bounds.width > bounds.height { return .zero }
-        return UIEdgeInsets(top: window.safeAreaInsets.top, left: 0, bottom: 0, right: 0)
+        return UIEdgeInsets(top: window.safeAreaInsets.top, left: 0, bottom: window.safeAreaInsets.bottom, right: 0)
     }
 
     @objc private func edgeSwiped(_ g: UIScreenEdgePanGestureRecognizer) {
         if g.state == .ended, g.translation(in: self).x > 60 { if engine == .java { husk_java_back() } else { husk_flutter_back() } }
     }
 
+    private var keyboardObservers: [NSObjectProtocol] = []
+    private var keyboardFrame: CGRect?
+    private var lastKeyboardOverlap: Int32 = -1
+
     private func keyboardMoved(_ note: Notification) {
-        guard let window, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        guard let window, TLUnityUIView.cocosView === self else { return }
+        if let screen = note.object as? UIScreen, screen !== window.screen { return }
         let hiding = note.name == UIResponder.keyboardWillHideNotification
-        let mine = convert(bounds, to: window)
-        let covered = hiding ? 0 : max(0, mine.maxY - window.convert(end, from: nil).minY)
-        if engine == .java {
-            let k = contentScaleFactor, inset = appInsets
-            husk_java_set_insets(Int32(inset.left * k), Int32(inset.top * k), Int32(inset.right * k), Int32(inset.bottom * k), Int32((covered * k).rounded()))
-            if hiding, isFirstResponder == false { husk_java_keyboard_closed() }
-            return
-        }
-        husk_flutter_set_keyboard_inset(Int32((covered * contentScaleFactor).rounded()))
+        keyboardFrame = hiding ? nil : note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+        updateKeyboardInsets()
+        if hiding, engine == .java, !isFirstResponder { husk_java_keyboard_closed() }
     }
 
-    deinit { statsTimer?.invalidate(); NotificationCenter.default.removeObserver(self) }
+    private func updateKeyboardInsets() {
+        guard launched, let window, TLUnityUIView.cocosView === self, engine == .java || engine == .flutter else { return }
+        let overlap = keyboardFrame.map { bounds.intersection(convert($0, from: window.screen.coordinateSpace)) } ?? .null
+        let covered = overlap.isNull || overlap.maxY < bounds.maxY - 1 ? 0 : overlap.height
+        let k = contentScaleFactor
+        let pixels = Int32((covered * k).rounded())
+        guard pixels != lastKeyboardOverlap else { return }
+        lastKeyboardOverlap = pixels
+        if engine == .java {
+            let inset = appInsets
+            husk_java_set_insets(Int32(inset.left * k), Int32(inset.top * k), Int32(inset.right * k), Int32(inset.bottom * k), pixels)
+        } else {
+            husk_flutter_set_keyboard_inset(pixels)
+        }
+    }
+
+    deinit {
+        statsTimer?.invalidate()
+        for observer in keyboardObservers { NotificationCenter.default.removeObserver(observer) }
+        NotificationCenter.default.removeObserver(self)
+    }
 
     private func updateStats() {
         var p = husk_unity_perf()
@@ -238,6 +251,7 @@ final class TLUnityUIView: UIView, UIKeyInput {
         if engine == .flutter, launched { husk_flutter_resize(Int32(w), Int32(h)) }
         // HuskPatch: Java apps relayout at the new size too (a resized window), rather than being scaled.
         if engine == .java, launched { husk_java_resize(Int32(w), Int32(h)) }
+        updateKeyboardInsets()
         // A landscape game is told its size once, when it starts, so it must not start while the screen is still
         // turning: wait for a surface that is wider than it is tall.
         // Unity games too: Fruit Ninja is a landscape one. If the screen has not turned after two seconds it is not going to,
@@ -258,6 +272,9 @@ final class TLUnityUIView: UIView, UIKeyInput {
         statsTimer?.invalidate()
         statsTimer = nil
         if window != nil {
+            if engine == .java, let screen = window?.windowScene?.screen {
+                husk_java_set_display_refresh_rate(Int32(screen.maximumFramesPerSecond))
+            }
             husk_unity_set_paused(false)
             statsTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.updateStats() }
         } else {
@@ -857,6 +874,7 @@ struct TLCocosAttemptView: View {
     @AppStorage("husk.tl.unity.showLog") private var showLogSetting = false
     @AppStorage(TranslationLayer.devInfoKey) private var devInfo = false
     @AppStorage(Material3.key) private var material3 = false
+    @AppStorage(TLAppAppearance.key) private var appearance = TLAppAppearance.android
     @State private var stats = "starting"
     @ObservedObject private var pads = HuskGamepads.shared
     @StateObject private var virtualPad = VirtualPad()
@@ -883,6 +901,7 @@ struct TLCocosAttemptView: View {
     private var engine: TLNativeEngine { app.screenEngine }
     private var dataDir: String { app.nativeDataDir }
     private var portrait: Bool { app.drawsPortrait(settings) }
+    private var useNativeStatusBar: Bool { appearance.usesNativeChrome && portrait && (engine == .java || engine == .flutter) }
 
     /// Whether an on-screen controller may be offered: not when the game's settings say never, not while a real one is connected, and
     /// without "Always" only for Unreal, whose menus answer nothing else.
@@ -927,7 +946,7 @@ struct TLCocosAttemptView: View {
                 }
             }
             // HuskPatch: Android's status bar in the strip a Java or Flutter app is kept out of in portrait.
-            if portrait, engine == .java || engine == .flutter {
+            if !useNativeStatusBar, portrait, engine == .java || engine == .flutter {
                 AndroidStatusBar(material: material3)
             }
             if !uiHidden {
@@ -958,8 +977,8 @@ struct TLCocosAttemptView: View {
                 .transition(.opacity)
             }
         }
-        .statusBarHidden(true)
-        .huskHideSystemOverlays()
+        .statusBarHidden(!useNativeStatusBar)
+        .huskHideSystemOverlays(!useNativeStatusBar)
         // Swipes near the edges are the game's.
         .huskDefersSystemGestures(on: .all)
         .onAppear {
@@ -1088,7 +1107,8 @@ struct TLCocosAttemptView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 30)
-        .background(Color(white: 0.08))
+        .tlAppSurface(appearance, fallback: Color(white: 0.08), radius: appearance.usesNativeChrome ? 15 : 0)
+        .padding(.horizontal, appearance.usesNativeChrome ? 8 : 0)
     }
 
     private var logPanel: some View {

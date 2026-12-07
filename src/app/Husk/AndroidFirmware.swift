@@ -252,9 +252,9 @@ struct AndroidFirmwareSection: View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle(isOn: Binding(get: { enabled }, set: { store.setEnabled($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Custom firmware").font(.system(size: 16, design: .rounded))
+                    Text("Custom firmware").font(.system(size: 16))
                     Text("Boot the Android machine from an image you import, such as a debloated build")
-                        .font(.system(size: 13, design: .rounded))
+                        .font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
             }
@@ -281,24 +281,24 @@ struct AndroidFirmwareSection: View {
                 if let note = store.importing {
                     HStack(spacing: 10) {
                         ProgressView()
-                        Text(note).font(.system(size: 14, design: .rounded))
+                        Text(note).font(.system(size: 14))
                     }
                 } else {
                     Button { picking = true } label: { Label("Import firmware", systemImage: "square.and.arrow.down") }
                         .buttonStyle(.expressive(.tonal))
                 }
                 if let error = store.lastError {
-                    Text(error).font(.system(size: 13, design: .rounded))
+                    Text(error).font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: Material3.error))
                 }
                 Text(runner.isRunning ? "Android is running: the choice applies the next time it starts." :
                         "Applies the next time Android starts. Long-press an image to erase its data or remove it.")
-                    .font(.system(size: 13, design: .rounded))
+                    .font(.system(size: 13))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 Text("Needs a complete arm64 disk that boots with UEFI (GPT with an EFI system partition), as qcow2 or raw .img, "
                    + "optionally gzipped. Each image gets its own data and snapshot. The library and app installs talk to Husk's "
                    + "bridge service on port 5599, so a debloated build should keep Husk's init scripts.")
-                    .font(.system(size: 12, design: .rounded))
+                    .font(.system(size: 12))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
         }
@@ -322,8 +322,8 @@ struct AndroidFirmwareSection: View {
                     .font(.system(size: 20))
                     .foregroundStyle(Color(uiColor: selected ? Material3.primary : Material3.onSurfaceVariant))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 15, weight: .medium, design: .rounded)).lineLimit(1)
-                    Text(detail).font(.system(size: 12, design: .rounded))
+                    Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                    Text(detail).font(.system(size: 12))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
                 Spacer()

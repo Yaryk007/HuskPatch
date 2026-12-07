@@ -32,6 +32,10 @@ void tl_egl_offscreen_windows(bool on);     /* window surfaces are off-screen bu
 bool tl_egl_init(const char *egl_path, const char *gles_path, const char *frame_dir, int frame_every);
 
 /* The address of a GLES/EGL function by name, adapters first, or NULL. */
+/* Read the current EGL surface's default framebuffer, in bottom-up RGBA order. */
+bool tl_egl_read_rgba(void *pixels, int width, int height);
+bool tl_egl_read_rgba_ordered(void *pixels, int width, int height, bool top_first);
+bool tl_egl_update_external_texture(unsigned texture, const void *pixels, int width, int height);
 void *tl_egl_resolve(const char *name);
 
 unsigned long tl_egl_frames_presented(void);

@@ -277,7 +277,7 @@ struct HomeView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Text("HuskPatch")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(Console.text)
                 .fixedSize()
             if holiday && Holiday.inSeason { ChristmasTree(size: 22) }
@@ -773,7 +773,7 @@ struct AndroidMark: View {
 struct AndroidBadge: View {
     var body: some View {
         Text("ANDROID")
-            .font(.system(size: 8, weight: .heavy, design: .rounded))
+            .font(.system(size: 8, weight: .heavy))
             .tracking(0.4)
             .foregroundStyle(Color(red: 0.03, green: 0.13, blue: 0.06))
             .padding(.horizontal, 5).padding(.vertical, 2)

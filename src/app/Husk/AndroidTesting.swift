@@ -3,6 +3,34 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+enum TLAppAppearance: String, CaseIterable {
+    static let key = "husk.tl.appAppearance"
+    case android = "Android"
+    case liquid = "Liquid Glass"
+    case frosted = "Frosted Glass"
+
+    var usesNativeChrome: Bool { self != .android }
+}
+
+extension View {
+    @ViewBuilder
+    func tlAppSurface(_ appearance: TLAppAppearance, fallback: Color, radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        switch appearance {
+        case .android:
+            background(fallback, in: shape)
+        case .liquid:
+            if #available(iOS 26, *) {
+                glassEffect(.regular, in: shape)
+            } else {
+                background(.regularMaterial, in: shape)
+            }
+        case .frosted:
+            background(.regularMaterial, in: shape)
+        }
+    }
+}
+
 /// HuskPatch: Settings › Testing. Three tabs:
 ///
 /// - M3E: every Material 3 Expressive component HuskPatch draws with (ExpressiveUI's), in the current palette, and the
@@ -44,11 +72,11 @@ private struct TestCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color(uiColor: Material3.primary))
             if let caption {
                 Text(caption)
-                    .font(.system(size: 13, design: .rounded))
+                    .font(.system(size: 13))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
             content
@@ -151,7 +179,7 @@ private struct M3EGallery: View {
             TestCard(title: "Carousel", caption: "Multi-browse: items shrink as they leave") {
                 ExpressiveCarousel(swatches, preferredItemWidth: 186, itemSpacing: 8) { s in
                     Color(uiColor: s.color).overlay(alignment: .bottomLeading) {
-                        Text(s.id).font(.system(size: 13, weight: .semibold, design: .rounded))
+                        Text(s.id).font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white).padding(12)
                     }
                 }
@@ -176,7 +204,7 @@ private struct M3EGallery: View {
                         VStack(spacing: 4) {
                             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(uiColor: color)).frame(height: 44)
                                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color(uiColor: Material3.outlineVariant)))
-                            Text(name).font(.system(size: 10, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+                            Text(name).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
                                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                         }
                     }
@@ -266,11 +294,11 @@ private struct SystemTests: View {
         VStack(spacing: 0) {
             TestCard(title: "Android version", caption: "Developer toggle: Android OS mode's look") {
                 Toggle("Android 13 (LineageOS 20)", isOn: Binding(get: { a13 }, set: { Android13.set($0) }))
-                    .font(.system(size: 16, design: .rounded))
+                    .font(.system(size: 16))
                     .toggleStyle(Material3SwitchStyle())
                 Text(a13 ? "LineageOS 20: its wallpaper, icons, lock screen, shade, home, drawer and recents"
                          : "LineageOS 22 (Android 15/16)")
-                    .font(.system(size: 13, design: .rounded))
+                    .font(.system(size: 13))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
             TestCard(title: "Developer options", caption: "Android OS mode, as Android's Developer options would change it") {
@@ -302,7 +330,7 @@ private struct SystemTests: View {
                         .buttonStyle(.expressive(.outlined))
                 }
                 Text("Pattern pad (draws, does not unlock)")
-                    .font(.system(size: 13, design: .rounded))
+                    .font(.system(size: 13))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 AndroidPatternPad(onEnter: { pattern = $0 }, size: 210)
                     .frame(maxWidth: .infinity)
@@ -322,13 +350,13 @@ private struct SystemTests: View {
                     Button("Pick a photo") { pick(media: true) }.buttonStyle(.expressive(.tonal))
                 }
                 if let pickedNote {
-                    Text(pickedNote).font(.system(size: 13, design: .rounded))
+                    Text(pickedNote).font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
                 ForEach(picked, id: \.self) { u in
                     HStack {
                         Image(systemName: "doc").foregroundStyle(Color(uiColor: Material3.primary))
-                        Text(u.lastPathComponent).font(.system(size: 14, design: .rounded)).lineLimit(1)
+                        Text(u.lastPathComponent).font(.system(size: 14)).lineLimit(1)
                         Spacer()
                         Button { AndroidDocumentPicker.shared.export(u, mode: 1) } label: { Image(systemName: "eye") }
                         Button { AndroidDocumentPicker.shared.export(u, mode: 2) } label: { Image(systemName: "square.and.arrow.up") }
@@ -345,7 +373,7 @@ private struct SystemTests: View {
                     VStack(spacing: 2) {
                         ForEach(1...30, id: \.self) { i in
                             Text("Item \(i)")
-                                .font(.system(size: 15, design: .rounded))
+                                .font(.system(size: 15))
                                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(14)
@@ -397,7 +425,7 @@ struct AndroidToast: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 14, design: .rounded))
+            .font(.system(size: 14))
             .foregroundStyle(Color(uiColor: Material3.inverseOnSurface))
             .padding(.horizontal, 18).padding(.vertical, 12)
             .background(Color(uiColor: Material3.inverseSurface), in: Capsule())
@@ -413,6 +441,7 @@ private struct TranslationLayerTests: View {
     @ObservedObject private var jit = JITCoordinator.shared
     @ObservedObject private var shell = AndroidShellState.shared
     @State private var installer: AndroidPackageInstaller.Stage?
+    @AppStorage(TLAppAppearance.key) private var appearance = TLAppAppearance.android
 
     private var engineState: String {
         switch husk_unity_state() {
@@ -431,6 +460,22 @@ private struct TranslationLayerTests: View {
     }
 
     var body: some View {
+        TestCard(title: "App appearance", caption: "Preview iOS materials on HuskPatch’s app bar, window controls and status bar.") {
+            Picker("Style", selection: $appearance) {
+                ForEach(TLAppAppearance.allCases, id: \.self) { style in
+                    Text(style.rawValue).tag(style)
+                }
+            }
+            .pickerStyle(.menu)
+            Label("App bar preview", systemImage: "macwindow")
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .tlAppSurface(appearance, fallback: Color(uiColor: Material3.surface), radius: 18)
+                .background {
+                    RoundedRectangle(cornerRadius: 18).fill(Color(uiColor: Material3.primary).opacity(0.25))
+                }
+        }
         TimelineView(.periodic(from: .now, by: 2)) { _ in
             VStack(spacing: 0) {
                 TestCard(title: "Install an APK", caption: "An .apk, or a bundle (.apks, .xapk, .apkm), with Android's package installer") {
@@ -441,7 +486,7 @@ private struct TranslationLayerTests: View {
                     }
                     .buttonStyle(.expressive(.filled, size: .medium))
                     if let busy = store.busy {
-                        Text(busy).font(.system(size: 13, design: .rounded))
+                        Text(busy).font(.system(size: 13))
                         ExpressiveLinearWavyProgressIndicator()
                     }
                 }
@@ -457,14 +502,14 @@ private struct TranslationLayerTests: View {
                 }
                 TestCard(title: "Apps", caption: "Open one in Android OS mode") {
                     if store.apps.isEmpty {
-                        Text("No apps yet: install an APK above.").font(.system(size: 14, design: .rounded))
+                        Text("No apps yet: install an APK above.").font(.system(size: 14))
                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     }
                     ForEach(store.apps.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }) { app in
                         HStack(spacing: 12) {
                             AppIcon(path: app.iconPath, size: 40).clipShape(Circle())
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(app.label).font(.system(size: 15, weight: .medium, design: .rounded)).lineLimit(1)
+                                Text(app.label).font(.system(size: 15, weight: .medium)).lineLimit(1)
                                 Text(app.packageName ?? app.id).font(.system(size: 12, design: .monospaced)).lineLimit(1)
                                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                             }
@@ -498,7 +543,7 @@ private struct TranslationLayerTests: View {
             Spacer()
             Text(v).foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
         }
-        .font(.system(size: 15, design: .rounded))
+        .font(.system(size: 15))
     }
 }
 
@@ -530,7 +575,7 @@ struct AndroidPackageInstaller: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
                     icon
-                    Text(title).font(.system(size: 20, design: .rounded))
+                    Text(title).font(.system(size: 20))
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                         .lineLimit(2)
                 }
@@ -575,7 +620,7 @@ struct AndroidPackageInstaller: View {
         switch stage {
         case .confirm(let urls):
             Text("Do you want to install this app?")
-                .font(.system(size: 15, design: .rounded))
+                .font(.system(size: 15))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             HStack {
                 Spacer()
@@ -588,11 +633,11 @@ struct AndroidPackageInstaller: View {
                 .buttonStyle(.expressive(.filled))
             }
         case .installing:
-            Text("Installing…").font(.system(size: 15, design: .rounded))
+            Text("Installing…").font(.system(size: 15))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             ExpressiveLinearWavyProgressIndicator()
         case .done(let app):
-            Text("App installed.").font(.system(size: 15, design: .rounded))
+            Text("App installed.").font(.system(size: 15))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             HStack {
                 Spacer()
@@ -603,7 +648,7 @@ struct AndroidPackageInstaller: View {
                 }
             }
         case .failed(let error):
-            Text("App not installed. \(error)").font(.system(size: 15, design: .rounded))
+            Text("App not installed. \(error)").font(.system(size: 15))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             HStack { Spacer(); Button("OK") { set(nil) }.buttonStyle(.expressive(.text)) }
         }
