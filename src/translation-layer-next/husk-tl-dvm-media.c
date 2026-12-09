@@ -25,7 +25,6 @@
 #include <string.h>
 
 #include "husk-tl-dvm-internal.h"
-#include "husk-tl-dvm-gl.h"
 
 void tl_log_line(const char *fmt, ...);
 typedef struct { uint32_t width, height, stride; int32_t format; uint32_t flags; } tl_abitmap_info;
@@ -481,13 +480,25 @@ NAT(M_copyImage)
 {
     (void)self;
     frame *f = (frame *)(uintptr_t)a[0].j;
-    uint8_t *dst = gl_buffer(a[1].l);
+    jobj *buffer = a[1].l;
     *ret = Z(false);
-    if (!f || !dst || a[2].i <= 0 || a[3].i <= 0) return true;
+    if (!f || !buffer || a[2].i <= 0 || a[3].i <= 0) return true;
+    if (dvm_object_class(buffer) != dvm_class_named("java/nio/DirectByteBuffer")) return true;
+    size_t width = a[2].i, height = a[3].i;
+    size_t bytes = width * height + 2 * ((width + 1) / 2) * ((height + 1) / 2);
+    dvm_class *base = dvm_class_of(dvm_class_named("java/nio/Buffer"));
+    dvm_field *address = base ? dvm_find_field(base, "address", false) : NULL;
+    dvm_field *capacity = base ? dvm_find_field(base, "capacity", false) : NULL;
+    if (!address || !capacity) return true;
+    jvalue *slots = dvm_slots(buffer);
+    uint8_t *dst = (uint8_t *)(uintptr_t)slots[address->slot].j;
+    int32_t available = slots[capacity->slot].i;
+    if (!dst || available <= 0 || bytes > (size_t)available) return true;
+
     CVPixelBufferRef pb = f->pb;
     frame_rect r = frame_bounds(pb);
     OSType format = CVPixelBufferGetPixelFormatType(pb);
-    if (r.width != (size_t)a[2].i || r.height != (size_t)a[3].i ||
+    if (r.width != width || r.height != height ||
         (format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange &&
          format != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) ||
         CVPixelBufferGetPlaneCount(pb) != 2 ||
