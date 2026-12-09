@@ -18,6 +18,7 @@ typedef struct packet {
 
 typedef struct {
     VTCompressionSessionRef video;
+    CVPixelBufferPoolRef pixel_pool;
     AudioConverterRef audio;
     int width, height, fps, rate, channels;
     uint8_t *rgba;
@@ -29,6 +30,8 @@ typedef struct {
     pthread_mutex_t lock;
     packet *first, **tail;
 } encoder;
+
+void tl_log_line(const char *fmt, ...);
 
 #define NAT(fn) static bool fn(jobj *self, const jvalue *a, jvalue *ret)
 #define ENC ((encoder *)(uintptr_t)a[0].j)
@@ -98,6 +101,29 @@ static void set_number(VTCompressionSessionRef session, CFStringRef key, int val
     CFRelease(number);
 }
 
+static CVPixelBufferPoolRef video_pixel_pool(int width, int height)
+{
+    int format = kCVPixelFormatType_32BGRA;
+    CFNumberRef w = CFNumberCreate(NULL, kCFNumberIntType, &width);
+    CFNumberRef h = CFNumberCreate(NULL, kCFNumberIntType, &height);
+    CFNumberRef f = CFNumberCreate(NULL, kCFNumberIntType, &format);
+    CVPixelBufferPoolRef pool = NULL;
+    if (w && h && f) {
+        const void *keys[] = { kCVPixelBufferWidthKey, kCVPixelBufferHeightKey, kCVPixelBufferPixelFormatTypeKey };
+        const void *values[] = { w, h, f };
+        CFDictionaryRef attrs = CFDictionaryCreate(NULL, keys, values, 3,
+            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        if (attrs) {
+            CVPixelBufferPoolCreate(NULL, NULL, attrs, &pool);
+            CFRelease(attrs);
+        }
+    }
+    if (w) CFRelease(w);
+    if (h) CFRelease(h);
+    if (f) CFRelease(f);
+    return pool;
+}
+
 static bool open_video(encoder *e, int width, int height, int fps, int bitrate, int interval, int profile)
 {
     if (width < 2 || height < 2 || width > 4096 || height > 4096 || (width | height) & 1 || fps <= 0) return false;
@@ -114,7 +140,9 @@ static bool open_video(encoder *e, int width, int height, int fps, int bitrate, 
     VTSessionSetProperty(e->video, kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2);
     VTSessionSetProperty(e->video, kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2);
     VTSessionSetProperty(e->video, kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2);
-    return VTCompressionSessionPrepareToEncodeFrames(e->video) == noErr;
+    if (VTCompressionSessionPrepareToEncodeFrames(e->video) != noErr) return false;
+    e->pixel_pool = video_pixel_pool(width, height);
+    return true;
 }
 
 static bool open_audio(encoder *e, int rate, int channels, int bitrate)
@@ -148,6 +176,7 @@ static void destroy_encoder(encoder *e)
 {
     if (!e) return;
     if (e->video) { VTCompressionSessionInvalidate(e->video); CFRelease(e->video); }
+    if (e->pixel_pool) CVPixelBufferPoolRelease(e->pixel_pool);
     if (e->audio) AudioConverterDispose(e->audio);
     for (int i = 0; i < 2; i++) if (e->csd[i]) CFRelease(e->csd[i]);
     while (e->first) { packet *p = e->first; e->first = p->next; free(p); }
@@ -177,9 +206,13 @@ NAT(E_glFrame)
     ret->j = 0;
     if (!e->rgba) e->rgba = malloc((size_t)e->width * e->height * 4);
     if (!e->rgba) return true;
-    if (!tl_egl_read_rgba(e->rgba, e->width, e->height)) return true;
+    if (!tl_egl_read_rgba(e->rgba, e->width, e->height)) {
+        tl_log_line("media: export frame readback failed at frame %lld", (long long)e->video_frames);
+        return true;
+    }
     CVPixelBufferRef pixel = NULL;
-    if (CVPixelBufferCreate(NULL, e->width, e->height, kCVPixelFormatType_32BGRA, NULL, &pixel)) return true;
+    if (e->pixel_pool) CVPixelBufferPoolCreatePixelBuffer(NULL, e->pixel_pool, &pixel);
+    if (!pixel && CVPixelBufferCreate(NULL, e->width, e->height, kCVPixelFormatType_32BGRA, NULL, &pixel)) return true;
     if (CVPixelBufferLockBaseAddress(pixel, 0)) { CVPixelBufferRelease(pixel); return true; }
     uint8_t *dst = CVPixelBufferGetBaseAddress(pixel);
     size_t stride = CVPixelBufferGetBytesPerRow(pixel);
@@ -198,6 +231,10 @@ NAT(E_glFrame)
     if (!status) status = VTCompressionSessionCompleteFrames(e->video, time);
     pthread_mutex_lock(&e->lock);
     ret->z = !status && !e->error;
+    if (status || e->error) {
+        tl_log_line("media: export frame %lld failed (submission %d, encoder %d)",
+            (long long)(e->video_frames - 1), (int)status, (int)e->error);
+    }
     pthread_mutex_unlock(&e->lock);
     return true;
 }
