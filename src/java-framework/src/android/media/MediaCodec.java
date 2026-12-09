@@ -50,7 +50,13 @@ public final class MediaCodec {
     public static final int VIDEO_SCALING_MODE_SCALE_TO_FIT = 1;
     public static final int VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING = 2;
     private static final int INPUTS = 8, ST_UNINITIALIZED = 0, ST_CONFIGURED = 1, ST_RUNNING = 2, ST_RELEASED = 3;
-    private static final class Out { int index = -1; long pts; int flags, size; long frame; ByteBuffer data; }
+    private static final class Out {
+        int index = -1;
+        long pts, frame;
+        int flags, size, width, height;
+        ByteBuffer data;
+        DecodedImage image;
+    }
     private final String mName, mMime;
     private final boolean mVideo, mEncoder;
     private Surface mEncoderSurface;
@@ -59,6 +65,7 @@ public final class MediaCodec {
     private int mState = ST_UNINITIALIZED, mGeneration, mScaling = VIDEO_SCALING_MODE_SCALE_TO_FIT;
     private final Object mLock = new Object();
     private Surface mSurface;
+    private boolean mImageOutput;
     private MediaFormat mInputFormat, mOutputFormat;
     private ByteBuffer[] mInputs;
     private final ArrayDeque<Integer> mFreeInputs = new ArrayDeque<>();
@@ -122,7 +129,9 @@ public final class MediaCodec {
             mInputFormat = f; mSurface = surface;
             int w = f.getInteger(MediaFormat.KEY_WIDTH, 0), h = f.getInteger(MediaFormat.KEY_HEIGHT, 0);
             int rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0), ch = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0);
-            if (!husk.MediaCodecNative.configure(mNative, w, h, rate, ch, bytes(f.getByteBuffer("csd-0")), bytes(f.getByteBuffer("csd-1")), bytes(f.getByteBuffer("csd-2"))))
+            mImageOutput = mVideo && surface == null && (flags & CONFIGURE_FLAG_DETACHED_SURFACE) == 0;
+            if (!husk.MediaCodecNative.configure(mNative, w, h, rate, ch, mImageOutput,
+                    bytes(f.getByteBuffer("csd-0")), bytes(f.getByteBuffer("csd-1")), bytes(f.getByteBuffer("csd-2"))))
                 throw new CodecException(0x80001000, "the codec refused the format " + format);
             int max = f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0);
             if (max <= 0) max = mVideo ? Math.max(1 << 20, w * h * 3 / 2) : 1 << 16;
@@ -212,9 +221,11 @@ public final class MediaCodec {
     }
 
     public void configure(MediaFormat format, Surface surface, int flags, MediaDescrambler d) { configure(format, surface, (MediaCrypto) null, flags); }
-    private static MediaFormat videoFormat(int w, int h) {
+    private MediaFormat videoFormat(int w, int h) {
         MediaFormat f = MediaFormat.createVideoFormat("video/raw", w, h);
-        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, mImageOutput
+                ? MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                : MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger("crop-left", 0); f.setInteger("crop-top", 0); f.setInteger("crop-right", w - 1); f.setInteger("crop-bottom", h - 1);
         f.setInteger("stride", w); f.setInteger("slice-height", h);
         return f;
@@ -303,7 +314,9 @@ public final class MediaCodec {
                 if (f == 0) return;
                 o.frame = f; o.pts = mInfo[0];
                 int w = (int) mInfo[1], h = (int) mInfo[2];
-                o.size = Math.max(1, w * h * 3 / 2);
+                o.width = w;
+                o.height = h;
+                o.size = mImageOutput ? DecodedImage.byteCount(w, h) : Math.max(1, w * h * 3 / 2);
                 if (w != mOutW || h != mOutH || mFormatPendingFirst) { mOutW = w; mOutH = h; mOutputFormat = videoFormat(w, h); changed = true; }
             } else {
                 byte[] p = husk.MediaCodecNative.nextPcm(mNative, mInfo);
@@ -355,16 +368,45 @@ public final class MediaCodec {
             }
         }
     }
-    private Out slot(int i) { synchronized (mLock) { return i >= 0 && i < mSlots.length ? mSlots[i] : null; } }
+    private Out slot(int i) { return i >= 0 && i < mSlots.length ? mSlots[i] : null; }
     public ByteBuffer getOutputBuffer(int i) {
-        Out o = slot(i);
-        if (o == null || o.data == null) return null;
-        ByteBuffer b = o.data.duplicate().order(ByteOrder.nativeOrder()); b.position(0); b.limit(o.size); return b;
+        synchronized (mLock) {
+            Out o = slot(i);
+            if (o == null) return null;
+            if (mImageOutput && o.frame != 0 && !copyImage(o)) return null;
+            if (o.data == null) return null;
+            ByteBuffer buffer = o.data.duplicate().order(ByteOrder.nativeOrder());
+            buffer.position(0);
+            buffer.limit(o.size);
+            return buffer;
+        }
     }
     public ByteBuffer[] getOutputBuffers() {
         synchronized (mLock) { ByteBuffer[] r = new ByteBuffer[mSlots.length]; for (int i = 0; i < r.length; i++) r[i] = mSlots[i] != null && mSlots[i].data != null ? mSlots[i].data : ByteBuffer.allocateDirect(0); return r; }
     }
-    public android.media.Image getOutputImage(int i) { return null; }
+    public Image getOutputImage(int i) {
+        synchronized (mLock) {
+            Out o = slot(i);
+            if (!mImageOutput || o == null || o.frame == 0 || !copyImage(o)) return null;
+            if (o.image == null || o.image.isClosed()) {
+                o.image = new DecodedImage(o.data, o.width, o.height, o.pts * 1000);
+            }
+            return o.image;
+        }
+    }
+
+    // Called with mLock so a concurrent release cannot free the native frame during the copy.
+    private boolean copyImage(Out o) {
+        if (o.data != null) return true;
+        if (o.size <= 0) return false;
+        ByteBuffer pixels = ByteBuffer.allocateDirect(o.size);
+        if (!husk.MediaCodecNative.copyImage(o.frame, pixels, o.width, o.height)) {
+            android.util.Log.w("MediaCodec", "Could not read decoded " + o.width + "x" + o.height + " video frame");
+            return false;
+        }
+        o.data = pixels.asReadOnlyBuffer();
+        return true;
+    }
     public MediaFormat getOutputFormat() { synchronized (mLock) { if (mState == ST_UNINITIALIZED) throw new IllegalStateException(); return new MediaFormat(mOutputFormat); } }
     public MediaFormat getOutputFormat(int i) { return getOutputFormat(); }
     public MediaFormat getInputFormat() { synchronized (mLock) { if (mState == ST_UNINITIALIZED) throw new IllegalStateException(); return new MediaFormat(mInputFormat); } }
@@ -376,11 +418,12 @@ public final class MediaCodec {
             if (mState != ST_RUNNING) throw new IllegalStateException("releaseOutputBuffer when not executing");
             if (index < 0 || index >= mSlots.length || mSlots[index] == null) throw new IllegalStateException("output buffer " + index + " is not dequeued");
             o = mSlots[index]; mSlots[index] = null;
+            if (o.image != null) o.image.close();
         }
         if (o.frame == 0) return;
         if (TRACE && !render) mSkipped++;
         long t0 = TRACE ? System.nanoTime() : 0;
-        try { if (render) draw(o, whenNs); } finally { husk.MediaCodecNative.freeFrame(o.frame); }
+        try { if (render && !mImageOutput) draw(o, whenNs); } finally { husk.MediaCodecNative.freeFrame(o.frame); }
         if (TRACE && render) mDrawNs += System.nanoTime() - t0;
     }
     private static final boolean TRACE = System.getenv("TL_MEDIA_TRACE") != null;
@@ -388,11 +431,12 @@ public final class MediaCodec {
     private long mDrawNs;
     private void draw(Out o, long whenNs) {
         Surface s = mSurface;
-        if (TRACE && mDrawn++ % 30 == 0) android.util.Log.d("MediaCodec", mName + ": frame " + mDrawn + " at " + o.pts + " (" + mSkipped + " skipped, " + (mDrawn > 1 ? mDrawNs / 1000000 / (mDrawn - 1) : 0) + " ms a draw) " + mOutW + "x" + mOutH + " to " + (s != null ? s.huskView : null));
-        if (s == null || !s.isValid() || mOutW <= 0 || mOutH <= 0) return;
-        if (mFrame == null || mFrame.getWidth() != mOutW || mFrame.getHeight() != mOutH) mFrame = Bitmap.createBitmap(mOutW, mOutH, Bitmap.Config.ARGB_8888);
+        int width = o.width, height = o.height;
+        if (TRACE && mDrawn++ % 30 == 0) android.util.Log.d("MediaCodec", mName + ": frame " + mDrawn + " at " + o.pts + " (" + mSkipped + " skipped, " + (mDrawn > 1 ? mDrawNs / 1000000 / (mDrawn - 1) : 0) + " ms a draw) " + width + "x" + height + " to " + (s != null ? s.huskView : null));
+        if (s == null || !s.isValid() || width <= 0 || height <= 0) return;
+        if (mFrame == null || mFrame.getWidth() != width || mFrame.getHeight() != height) mFrame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         if (!husk.MediaCodecNative.renderFrame(o.frame, mFrame)) return;
-        if (s.huskTexture != null) s.huskTexture.huskSetInitialSize(mOutW, mOutH);
+        if (s.huskTexture != null) s.huskTexture.huskSetInitialSize(width, height);
         Canvas c;
         try { c = s.lockCanvas(null); } catch (RuntimeException e) { return; }
         if (c == null) return;
@@ -400,8 +444,8 @@ public final class MediaCodec {
             int cw = c.getWidth(), ch = c.getHeight();
             Rect dst = new Rect(0, 0, cw, ch);
             if (mScaling == VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING) {
-                float sc = Math.max((float) cw / mOutW, (float) ch / mOutH);
-                int w = Math.round(mOutW * sc), h = Math.round(mOutH * sc);
+                float sc = Math.max((float) cw / width, (float) ch / height);
+                int w = Math.round(width * sc), h = Math.round(height * sc);
                 dst.set((cw - w) / 2, (ch - h) / 2, (cw + w) / 2, (ch + h) / 2);
             }
             c.drawColor(0xFF000000);
@@ -423,7 +467,10 @@ public final class MediaCodec {
             for (int i = 0; i < mSlots.length; i++) if (mSlots[i] != null) { drop.add(mSlots[i]); mSlots[i] = null; }
             mQueue.clear();
         }
-        for (Out o : drop) if (o.frame != 0) husk.MediaCodecNative.freeFrame(o.frame);
+        for (Out o : drop) {
+            if (o.image != null) o.image.close();
+            if (o.frame != 0) husk.MediaCodecNative.freeFrame(o.frame);
+        }
     }
     public void flush() {
         if (mEncoder) throw new IllegalStateException("Flush is unavailable for encoders");
@@ -487,7 +534,12 @@ public final class MediaCodec {
     public void setCallback(Callback cb) { setCallback(cb, null); }
     public void setOnFrameRenderedListener(OnFrameRenderedListener l, Handler h) { mRendered = l; mRenderedHandler = h; }
     public void setOnFirstTunnelFrameReadyListener(Handler h, OnFirstTunnelFrameReadyListener l) {}
-    public void setOutputSurface(Surface s) { if (!mVideo) throw new IllegalStateException("not a video codec"); mSurface = s; }
+    public void setOutputSurface(Surface s) {
+        synchronized (mLock) {
+            if (!mVideo || mImageOutput) throw new IllegalStateException("Codec is not configured for surface output");
+            mSurface = s;
+        }
+    }
     public void detachOutputSurface() { mSurface = null; }
     public void setVideoScalingMode(int mode) { mScaling = mode; }
     public void setParameters(android.os.Bundle b) {}
