@@ -93,8 +93,10 @@ public final class MediaMuxer {
             return;
         }
         int count = track.samples.size();
-        if (count > 0 && info.presentationTimeUs <= track.samples.get(count - 1).pts)
-            throw new IllegalArgumentException("MP4 timestamps must increase within each track");
+        if (count > 0 && info.presentationTimeUs <= track.samples.get(count - 1).pts) {
+            if (!track.video) throw new IllegalArgumentException("MP4 audio timestamps must increase");
+            track.reordered = true;
+        }
         ByteBuffer source = data.duplicate();
         source.clear();
         source.position(info.offset);
@@ -167,8 +169,9 @@ public final class MediaMuxer {
         for (int v : new int[] { cos, sin, 0, -sin, cos, 0, 0, 0, 0x40000000 }) d.writeInt(v);
     }
     private byte[] movie() throws IOException {
-        long base = tracks.stream().mapToLong(t -> t.samples.get(0).pts).min().orElse(0);
-        long duration = tracks.stream().mapToLong(t -> t.duration() + t.samples.get(0).pts - base).max().orElse(0);
+        for (Track track : tracks) track.prepareTimeline();
+        long base = tracks.stream().mapToLong(Track::startPts).min().orElse(0);
+        long duration = tracks.stream().mapToLong(t -> t.duration() + t.startPts() - base).max().orElse(0);
         return box("moov", d -> {
             d.write(box("mvhd", x -> {
                 x.writeInt(0x01000000); x.writeLong(0); x.writeLong(0); x.writeInt(TIMESCALE); x.writeLong(duration);
@@ -177,7 +180,7 @@ public final class MediaMuxer {
             for (int i = 0; i < tracks.size(); i++) {
                 Track track = tracks.get(i);
                 int id = i + 1;
-                d.write(track.movieTrack(id, track.video ? rotation : 0, track.samples.get(0).pts - base));
+                d.write(track.movieTrack(id, track.video ? rotation : 0, track.startPts() - base));
             }
         });
     }
@@ -194,6 +197,8 @@ public final class MediaMuxer {
         final byte[] config;
         final int width, height, channels, rate, fps;
         final List<Sample> samples = new ArrayList<>();
+        boolean reordered;
+        long[] decodeTimes;
         long endPts;
         Track(MediaFormat f) throws IOException {
             String mime = f.getString(MediaFormat.KEY_MIME);
@@ -238,15 +243,29 @@ public final class MediaMuxer {
                 .put(sps, 1, 3).put((byte)255).put((byte)225).putShort((short)sps.length).put(sps)
                 .put((byte)1).putShort((short)pps.length).put(pps).array();
         }
+        void prepareTimeline() {
+            if (!reordered) return;
+            // Android's muxer receives presentation times and samples in decode order.
+            // Build decode slots from the presentation cadence, leaving the encoded samples
+            // in their original order. The composition offsets then place the B-frames.
+            decodeTimes = new long[samples.size()];
+            for (int i = 0; i < decodeTimes.length; i++) decodeTimes[i] = samples.get(i).pts;
+            Arrays.sort(decodeTimes);
+            for (int i = 1; i < decodeTimes.length; i++) {
+                if (decodeTimes[i] <= decodeTimes[i - 1]) decodeTimes[i] = decodeTimes[i - 1] + 1;
+            }
+        }
+        long decodeTime(int index) { return reordered ? decodeTimes[index] : samples.get(index).pts; }
+        long startPts() { return decodeTime(0); }
         long step(int i) {
-            Sample sample = samples.get(i);
-            if (i + 1 < samples.size()) return samples.get(i + 1).pts - sample.pts;
-            if (endPts > sample.pts) return endPts - sample.pts;
+            long timestamp = decodeTime(i);
+            if (i + 1 < samples.size()) return decodeTime(i + 1) - timestamp;
+            if (endPts > timestamp) return endPts - timestamp;
             if (!video) return 1024L * TIMESCALE / rate;
-            if (i > 0) return sample.pts - samples.get(i - 1).pts;
+            if (i > 0) return timestamp - decodeTime(i - 1);
             return TIMESCALE / Math.max(1, fps);
         }
-        long duration() { int last = samples.size() - 1; return samples.get(last).pts - samples.get(0).pts + step(last); }
+        long duration() { int last = samples.size() - 1; return decodeTime(last) - startPts() + step(last); }
         int mediaTimescale() { return video ? TIMESCALE : rate; }
         long mediaTime(long us) {
             if (video) return us;
@@ -289,10 +308,23 @@ public final class MediaMuxer {
                 d.write(box("stts", x -> {
                     x.writeInt(0);
                     ArrayList<int[]> runs = new ArrayList<>();
-                    long firstPts = samples.get(0).pts;
                     for (int i = 0; i < samples.size(); i++) {
-                        long relative = samples.get(i).pts - firstPts;
+                        long relative = decodeTime(i) - startPts();
                         int delta = (int)(mediaTime(relative + step(i)) - mediaTime(relative));
+                        if (runs.isEmpty() || runs.get(runs.size() - 1)[1] != delta) runs.add(new int[] { 1, delta });
+                        else runs.get(runs.size() - 1)[0]++;
+                    }
+                    x.writeInt(runs.size());
+                    for (int[] run : runs) { x.writeInt(run[0]); x.writeInt(run[1]); }
+                }));
+                if (reordered) d.write(box("ctts", x -> {
+                    x.writeInt(1 << 24); // version 1 accepts signed composition offsets
+                    ArrayList<int[]> runs = new ArrayList<>();
+                    for (int i = 0; i < samples.size(); i++) {
+                        long offset = samples.get(i).pts - decodeTime(i);
+                        if (offset < Integer.MIN_VALUE || offset > Integer.MAX_VALUE)
+                            throw new IOException("AVC composition offset exceeds MP4 limits");
+                        int delta = (int)offset;
                         if (runs.isEmpty() || runs.get(runs.size() - 1)[1] != delta) runs.add(new int[] { 1, delta });
                         else runs.get(runs.size() - 1)[0]++;
                     }
