@@ -21,6 +21,14 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Check AAC export and sample reader on macOS
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -O2 tests/translation-layer/media_export_test.m \
+            -framework Foundation -framework AVFoundation -framework CoreFoundation -framework CoreMedia \
+            -framework CoreVideo -framework VideoToolbox -framework AudioToolbox -framework ImageIO \
+            -o "$RUNNER_TEMP/media-export-test"
+          "$RUNNER_TEMP/media-export-test"
+
       - name: Host tools
         run: |
           brew install meson ninja pkg-config xcodegen qemu bison flex gettext cmake e2fsprogs || true

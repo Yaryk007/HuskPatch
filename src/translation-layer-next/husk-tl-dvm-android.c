@@ -1015,6 +1015,21 @@ NAT(EN_updateExternalTexture)
     }
     return true;
 }
+NAT(EN_uploadBitmap)
+{
+    (void)self;
+    surface_bitmap_info info;
+    jobj *bitmap = a[4].l;
+    void *pixels = NULL;
+    ret->j = 0;
+    if (bitmap && !tl_AndroidBitmap_getInfo(NULL, bitmap, &info) && info.format == 1 &&
+        info.stride == info.width * 4 && !tl_AndroidBitmap_lockPixels(NULL, bitmap, &pixels)) {
+        unsigned target = a[0].i == 0x8D65 ? 0x0DE1 : (unsigned)a[0].i;
+        ret->z = tl_egl_upload_rgba(target, a[1].i, a[2].i, a[3].i, pixels, (int)info.width, (int)info.height, a[5].z);
+        tl_AndroidBitmap_unlockPixels(NULL, bitmap);
+    }
+    return true;
+}
 NAT(EN_isRenderThread) { (void)self; (void)a; ret->j = 0; ret->z = pthread_equal(pthread_self(), g_render_thread) != 0; return true; }
 NAT(EN_hide) { (void)self; (void)a; (void)ret; pthread_mutex_lock(&E2.lk); E2.on = false; E2.seq++; pthread_mutex_unlock(&E2.lk); return true; }
 static const struct { const char *name, *sig; dvm_native_fn fn; } k_eglnative[] = {
@@ -1023,6 +1038,7 @@ static const struct { const char *name, *sig; dvm_native_fn fn; } k_eglnative[] 
     { "makeCurrent", "(JJ)Z", EN_makeCurrent }, { "swap", "(JJIIII)Z", EN_swap },
     { "readSurfaceBitmap", "(Landroid/graphics/Bitmap;)Z", EN_readSurfaceBitmap },
     { "updateExternalTexture", "(ILandroid/graphics/Bitmap;Z)Z", EN_updateExternalTexture },
+    { "uploadBitmap", "(IIIILandroid/graphics/Bitmap;Z)Z", EN_uploadBitmap },
     { "isRenderThread", "()Z", EN_isRenderThread }, { "hide", "()V", EN_hide },
     { NULL, NULL, NULL },
 };
