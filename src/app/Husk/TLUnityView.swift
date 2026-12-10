@@ -750,7 +750,8 @@ final class TLUnityUIView: UIView, UIKeyInput {
         for t in touches {
             let p = t.location(in: self)
             let pid = id(for: t)
-            husk_unity_touch(phase, pid, Float(p.x * contentScaleFactor), Float(p.y * contentScaleFactor))
+            let age = CACurrentMediaTime() - t.timestamp
+            husk_unity_touch_at(phase, pid, Float(p.x * contentScaleFactor), Float(p.y * contentScaleFactor), age)
             if phase == 2 || phase == 3 { pointers[ObjectIdentifier(t)] = nil }
         }
     }
@@ -759,7 +760,7 @@ final class TLUnityUIView: UIView, UIKeyInput {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?)     { send(touches, phase: 1) }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?)     { send(touches, phase: 2) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        send(touches, phase: 2)
+        send(touches, phase: engine == .java ? 3 : 2)
         pointers.removeAll()
     }
 }

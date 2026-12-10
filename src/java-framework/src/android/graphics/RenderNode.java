@@ -23,6 +23,7 @@ public final class RenderNode {
     private Bitmap mBitmap;
     private RecordingCanvas mCanvas;
     private boolean mHasDisplayList;
+    private float mEdgeStretchX, mEdgeStretchY;
     public long mNativeRenderNode;
 
     public RenderNode(String name) { mName = name; synchronized (RenderNode.class) { mId = sNextId++; } mNativeRenderNode = mId; }
@@ -49,7 +50,12 @@ public final class RenderNode {
     }
     public void end(RecordingCanvas canvas) { endRecording(); }
     public boolean hasDisplayList() { return mHasDisplayList; }
-    public void discardDisplayList() { mHasDisplayList = false; if (mBitmap != null) mBitmap.recycle(); mBitmap = null; }
+    public void discardDisplayList() {
+        mHasDisplayList = false;
+        mEdgeStretchX = mEdgeStretchY = 0;
+        if (mBitmap != null) mBitmap.recycle();
+        mBitmap = null;
+    }
     public boolean isAttached() { return false; }
     public long getUniqueId() { return mId; }
     public long computeApproximateMemoryUsage() { return mBitmap == null ? 0 : (long) mBitmap.getByteCount(); }
@@ -61,6 +67,18 @@ public final class RenderNode {
     public void setIsTextureView() {}
     public void registerVectorDrawableAnimator(android.view.NativeVectorDrawableAnimator a) {}
 
+    void huskAddEdgeStretch(float x, float y) {
+        // Callers can cancel a previous stretch by applying the same distance
+        // from the opposite edge. Discard tiny rounding differences.
+        mEdgeStretchX = mergeStretch(mEdgeStretchX, x);
+        mEdgeStretchY = mergeStretch(mEdgeStretchY, y);
+    }
+
+    private static float mergeStretch(float previous, float change) {
+        float sum = previous + change;
+        return Math.abs(sum) < 0.0005f ? 0 : Math.max(-0.12f, Math.min(0.12f, sum));
+    }
+
     /** Husk: the node drawn on a canvas, as drawRenderNode does it. */
     void huskDraw(Canvas c) {
         if (!mHasDisplayList || mBitmap == null || mAlpha <= 0f) return;
@@ -68,6 +86,9 @@ public final class RenderNode {
         c.translate(mLeft, mTop);
         if (!hasIdentityMatrix()) { Matrix m = new Matrix(); getMatrix(m); c.concat(m); }
         if (mClipRect != null) c.clipRect(mClipRect);
+        if (mEdgeStretchX != 0 || mEdgeStretchY != 0) {
+            android.widget.EdgeEffect.huskStretchCanvas(c, mBitmap.getWidth(), mBitmap.getHeight(), mEdgeStretchX, mEdgeStretchY);
+        }
         Paint p = null;
         if (mAlpha < 1f || mLayerPaint != null) {
             p = mLayerPaint != null ? new Paint(mLayerPaint) : new Paint();

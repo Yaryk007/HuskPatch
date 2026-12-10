@@ -15,6 +15,7 @@ public class SurfaceTexture {
     private Bitmap mFront, mBack;
     private Canvas mFrontCanvas, mBackCanvas;
     private boolean mViewFramePending;
+    private long mViewGeneration;
     private boolean mLocked, mReleased;
     private long mTimestamp, mLatchedTimestamp, mSerial, mUploaded = -1;
     private int mUploadedWidth, mUploadedHeight;
@@ -108,16 +109,36 @@ public class SurfaceTexture {
         mSerial++;
     }
 
-    private void notifyFrame() {
-        android.view.View view;
+    public void huskSetView(android.view.View view) {
         synchronized (mLock) {
-            view = mReleased || mViewFramePending ? null : huskView;
+            if (huskView == view) return;
+            huskView = view;
+            mViewGeneration++;
+            mViewFramePending = false;
+        }
+        notifyView();
+    }
+
+    private void notifyView() {
+        android.view.View view;
+        long generation;
+        synchronized (mLock) {
+            view = mReleased || mViewFramePending || mFront == null ? null : huskView;
+            generation = mViewGeneration;
             if (view != null) mViewFramePending = true;
         }
         if (view != null) view.postOnAnimation(() -> {
-            synchronized (mLock) { mViewFramePending = false; }
-            if (huskView == view && !isReleased()) view.invalidate();
+            synchronized (mLock) {
+                if (mViewGeneration != generation) return;
+                mViewFramePending = false;
+                if (mReleased) return;
+            }
+            view.invalidate();
         });
+    }
+
+    private void notifyFrame() {
+        notifyView();
         OnFrameAvailableListener l = mListener;
         android.os.Handler h = mHandler;
         if (l != null && h != null) h.post(() -> l.onFrameAvailable(this));
