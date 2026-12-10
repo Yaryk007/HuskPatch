@@ -34,6 +34,7 @@ void tl_nwindow_configure(int w, int h, void *layer);
 void *tl_nwindow_get(void);
 
 static atomic_int g_java_refresh_rate = 60;
+enum { INPUT_STRIDE = 6, INPUT_CAPACITY = 1024 };
 
 void husk_java_set_display_refresh_rate(int hz)
 {
@@ -44,7 +45,7 @@ static struct {
     tl_javaapp_config cfg;
     char apk[1024], data[512], ext[512], pkg[200], activity[260], application[260], frame_dir[512], angle_egl[600], angle_gles[600];
     pthread_mutex_t q_lock;
-    int32_t q[4096]; int qn;                    /* packed input events: phase, id, x bits, y bits */
+    int32_t q[INPUT_CAPACITY * INPUT_STRIDE]; int qn;
     atomic_ulong frames;
     atomic_bool ended, paused, render_requested;
     jobj *gl_view, *gl_renderer;
@@ -58,6 +59,19 @@ static struct {
     char **text; int ntext, ctext;              /* typed text waiting for Native.pollText: "t<text>", "d", "e", "h" */
     int insets[5];                              /* left, top, right, bottom, keyboard */
 } A = { .q_lock = PTHREAD_MUTEX_INITIALIZER, .t_lock = PTHREAD_MUTEX_INITIALIZER };
+
+static void enqueue_input(int phase, int id, int32_t x, int32_t y, uint64_t event_ms)
+{
+    pthread_mutex_lock(&A.q_lock);
+    if (A.qn < INPUT_CAPACITY * INPUT_STRIDE) {
+        int32_t *slot = A.q + A.qn;
+        slot[0] = phase; slot[1] = id; slot[2] = x; slot[3] = y;
+        slot[4] = (int32_t)event_ms;
+        slot[5] = (int32_t)(event_ms >> 32);
+        A.qn += INPUT_STRIDE;
+    }
+    pthread_mutex_unlock(&A.q_lock);
+}
 
 static jvalue L(void *p) { jvalue v; v.j = 0; v.l = p; return v; }
 static jvalue I(int32_t i) { jvalue v; v.j = (uint32_t)i; return v; }
@@ -355,9 +369,7 @@ static void perm_answered(void *ctx, int n, uint32_t granted)
 {
     (void)n;
     int id = (int)(intptr_t)ctx;
-    pthread_mutex_lock(&A.q_lock);
-    if (A.qn + 4 <= 4096) { A.q[A.qn++] = 11; A.q[A.qn++] = id; A.q[A.qn++] = (int32_t)granted; A.q[A.qn++] = 0; }
-    pthread_mutex_unlock(&A.q_lock);
+    enqueue_input(11, id, (int32_t)granted, 0, 0);
 }
 NAT(N_permissionState) { (void)self; jvalue v; v.j = 0; v.i = tl_perm_state(tl_jni_string(a[0].l)); *ret = v; return true; }
 NAT(N_requestPermissions)
@@ -385,9 +397,7 @@ static void docs_answered(void *ctx, const char *paths)
     free(g_docs[slot].paths);
     g_docs[slot].id = id; g_docs[slot].paths = copy;
     pthread_mutex_unlock(&g_docs_lock);
-    pthread_mutex_lock(&A.q_lock);
-    if (A.qn + 4 <= 4096) { A.q[A.qn++] = 12; A.q[A.qn++] = id; A.q[A.qn++] = copy ? 1 : 0; A.q[A.qn++] = 0; }
-    pthread_mutex_unlock(&A.q_lock);
+    enqueue_input(12, id, copy ? 1 : 0, 0, 0);
 }
 NAT(N_pickDocuments)
 {
@@ -420,7 +430,7 @@ NAT(N_pollInput)
 {
     (void)self; (void)a;
     pthread_mutex_lock(&A.q_lock);
-    int n = A.qn / 4;
+    int n = A.qn / INPUT_STRIDE;
     if (!n) { pthread_mutex_unlock(&A.q_lock); *ret = L(NULL); return true; }
     jobj *arr = tl_jni_new_prim_array('I', (uint32_t)(1 + A.qn));
     arr->refs = 1u << 30;
@@ -1421,10 +1431,15 @@ void tl_javaapp_stop(void)
 
 void tl_javaapp_touch(int phase, int id, float x, float y)
 {
+    tl_javaapp_touch_at(phase, id, x, y, 0);
+}
+
+void tl_javaapp_touch_at(int phase, int id, float x, float y, double age_seconds)
+{
     union { float f; int32_t i; } fx, fy; fx.f = x; fy.f = y;
-    pthread_mutex_lock(&A.q_lock);
-    if (A.qn + 4 <= 4096) { A.q[A.qn++] = phase; A.q[A.qn++] = id; A.q[A.qn++] = fx.i; A.q[A.qn++] = fy.i; }
-    pthread_mutex_unlock(&A.q_lock);
+    int64_t stamp = now_ns();
+    if (age_seconds > 0 && age_seconds < stamp / 1e9) stamp -= (int64_t)(age_seconds * 1e9);
+    enqueue_input(phase, id, fx.i, fy.i, (uint64_t)stamp / 1000000);
 }
 void tl_javaapp_key(int code, bool down) { tl_javaapp_touch(4, code, down ? 1e-45f : 0.0f, 0); }
 void tl_javaapp_back(void) { tl_javaapp_touch(5, 0, 0, 0); }

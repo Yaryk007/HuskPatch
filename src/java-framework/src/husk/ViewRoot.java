@@ -367,7 +367,10 @@ public final class ViewRoot implements ViewParent {
         if (sScreen == null || sScreen.getWidth() != sw || sScreen.getHeight() != sh) {
             if (sCanvas != null) sCanvas.huskRelease();
             sScreen = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
-            sCanvas = new Canvas(sScreen);
+            sCanvas = new Canvas(sScreen) {
+                // Modern window content can record and composite RenderNodes on this canvas.
+                @Override public boolean isHardwareAccelerated() { return Manifest.targetSdk >= 31; }
+            };
         }
         sScreen.eraseColor(0);
         int gen = sScreen.getGenerationId();

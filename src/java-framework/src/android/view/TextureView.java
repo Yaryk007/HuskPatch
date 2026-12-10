@@ -38,8 +38,8 @@ public class TextureView extends View {
         if (t == null) throw new NullPointerException("surfaceTexture must not be null");
         if (t == mTexture) return;
         if (t.isReleased()) throw new IllegalArgumentException("Cannot setSurfaceTexture to a released SurfaceTexture");
-        if (mTexture != null) mTexture.huskView = null;
-        mTexture = t; t.huskView = this; mShown = -1;
+        if (mTexture != null) mTexture.huskSetView(null);
+        mTexture = t; t.huskSetView(this); mShown = -1;
         if (getWidth() > 0 && getHeight() > 0) t.setDefaultBufferSize(getWidth(), getHeight());
         mAvailable = isAttachedToWindow() && getWidth() > 0;
         invalidate();
@@ -60,7 +60,7 @@ public class TextureView extends View {
     private void ensureTexture() {
         int w = getWidth(), h = getHeight();
         if (!isAttachedToWindow() || w <= 0 || h <= 0) return;
-        if (mTexture == null) { mTexture = new SurfaceTexture(false); mTexture.huskView = this; }
+        if (mTexture == null) { mTexture = new SurfaceTexture(false); mTexture.huskSetView(this); }
         if (!mAvailable) {
             mAvailable = true;
             int[] sz = mTexture.huskSize();
@@ -82,7 +82,7 @@ public class TextureView extends View {
             mAvailable = false;
             boolean release = mListener == null || mListener.onSurfaceTextureDestroyed(mTexture);
             if (release) mTexture.release();
-            mTexture.huskView = null;
+            mTexture.huskSetView(null);
             mTexture = null;
         }
         if (mCanvasSurface != null) { mCanvasSurface.release(); mCanvasSurface = null; }
