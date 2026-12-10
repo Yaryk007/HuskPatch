@@ -189,6 +189,32 @@ NAT(A_closeReader)
     return true;
 }
 
+static bool is_sync_sample(CMSampleBufferRef sample)
+{
+    CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sample, false);
+    CFDictionaryRef first = attachments && CFArrayGetCount(attachments) ? CFArrayGetValueAtIndex(attachments, 0) : NULL;
+    return !first || !CFDictionaryContainsKey(first, kCMSampleAttachmentKey_NotSync);
+}
+
+NAT(A_nextSyncTime)
+{
+    (void)self;
+    ret->j = INT64_MIN;
+    for (;;) {
+        @autoreleasepool {
+            CMSampleBufferRef sample = [CURSOR.output copyNextSampleBuffer];
+            if (!sample) return true;
+            CMTime timestamp = CMSampleBufferGetPresentationTimeStamp(sample);
+            bool sync = is_sync_sample(sample) && CMTIME_IS_NUMERIC(timestamp);
+            CFRelease(sample);
+            if (sync) {
+                ret->j = us(timestamp);
+                return true;
+            }
+        }
+    }
+}
+
 NAT(A_next)
 {
     (void)self;
@@ -205,9 +231,7 @@ NAT(A_next)
                 info[0] = us(CMSampleBufferGetPresentationTimeStamp(sample));
                 CMTime dts = CMSampleBufferGetDecodeTimeStamp(sample);
                 info[1] = CMTIME_IS_NUMERIC(dts) ? us(dts) : INT64_MIN;
-                CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sample, false);
-                CFDictionaryRef first = attachments && CFArrayGetCount(attachments) ? CFArrayGetValueAtIndex(attachments, 0) : NULL;
-                info[2] = first && CFDictionaryContainsKey(first, kCMSampleAttachmentKey_NotSync) ? 0 : 1;
+                info[2] = is_sync_sample(sample) ? 1 : 0;
                 ret->l = bytes;
             }
         }
@@ -249,7 +273,8 @@ dvm_native_fn tl_asset_native(const char *name, const char *sig)
         { "open", "(Ljava/lang/String;)J", A_open }, { "close", "(J)V", A_close },
         { "count", "(J)I", A_count }, { "track", "(JI[J)Ljava/lang/String;", A_track },
         { "config", "(JI)[B", A_config }, { "reader", "(JIJ)J", A_reader }, { "closeReader", "(J)V", A_closeReader },
-        { "next", "(J[J)[B", A_next }, { "thumbnail", "(JJIII)[B", A_thumbnail },
+        { "next", "(J[J)[B", A_next }, { "nextSyncTime", "(J)J", A_nextSyncTime },
+        { "thumbnail", "(JJIII)[B", A_thumbnail },
     };
     for (size_t i = 0; i < sizeof(methods) / sizeof(methods[0]); i++)
         if (!strcmp(methods[i].name, name) && !strcmp(methods[i].sig, sig)) return methods[i].fn;

@@ -2,7 +2,6 @@ package android.view;
 
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import java.util.ArrayList;
 
 /** Runs input, animation and window traversal in order on the owning looper. */
@@ -14,7 +13,8 @@ public final class Choreographer {
     private final Handler mHandler;
     @SuppressWarnings("unchecked")
     private final ArrayList<Object[]>[] mQueues = new ArrayList[5];   /* {callback (Runnable or FrameCallback), token, dueNanos} */
-    private boolean mScheduled;
+    private final ArrayList<Object[]> mReady = new ArrayList<>();
+    private long mScheduledAtMillis = -1;
     private boolean mInFrame;
     private volatile long mLastFrameTimeNanos;
     private long mNextFrameTimeNanos;
@@ -43,10 +43,27 @@ public final class Choreographer {
         schedule();
     }
     private void schedule() {
-        if (mScheduled || mInFrame) return;
-        mScheduled = true;
+        if (mInFrame) return;
+        long earliest = Long.MAX_VALUE;
+        for (ArrayList<Object[]> queue : mQueues) {
+            for (int i = 0; i < queue.size() && earliest != 0; i++) {
+                earliest = Math.min(earliest, (Long) queue.get(i)[2]);
+            }
+        }
+        if (earliest == Long.MAX_VALUE) {
+            if (mScheduledAtMillis >= 0) mHandler.removeCallbacks(mDoFrame);
+            mScheduledAtMillis = -1;
+            return;
+        }
+
         long now = System.nanoTime();
-        mHandler.postDelayed(mDoFrame, Math.max(0, (mNextFrameTimeNanos - now + 999_999L) / 1_000_000L));
+        long frame = Math.max(mNextFrameTimeNanos, earliest);
+        long when = frame <= now ? now / 1_000_000L : (frame + 999_999L) / 1_000_000L;
+        if (mScheduledAtMillis >= 0) {
+            if (mScheduledAtMillis <= when) return;
+            mHandler.removeCallbacks(mDoFrame);
+        }
+        mScheduledAtMillis = mHandler.postAtTime(mDoFrame, when) ? when : -1;
     }
     public void postCallback(int type, Runnable r, Object token) { add(type, r, token, 0); }
     public void postCallbackDelayed(int type, Runnable r, Object token, long delayMs) { add(type, r, token, delayMs); }
@@ -57,41 +74,46 @@ public final class Choreographer {
     private synchronized void remove(int type, Object cb, Object token) {
         ArrayList<Object[]> q = mQueues[type];
         for (int i = q.size() - 1; i >= 0; i--) { Object[] e = q.get(i); if ((cb == null || e[0] == cb) && (token == null || e[1] == token)) q.remove(i); }
+        schedule();
     }
 
     private void doFrame() {
         long now = System.nanoTime();
         synchronized (this) {
-            mScheduled = false;
+            mScheduledAtMillis = -1;
             mInFrame = true;
             long interval = getFrameIntervalNanos();
-            long frameTime = now - mNextFrameTimeNanos >= interval || mNextFrameTimeNanos == 0 ? now : Math.min(now, mNextFrameTimeNanos);
+            // Advance past missed display ticks without running a burst of stale frames.
+            long frameTime = now;
+            if (mNextFrameTimeNanos > 0 && now >= mNextFrameTimeNanos) {
+                frameTime = now - (now - mNextFrameTimeNanos) % interval;
+            }
             mLastFrameTimeNanos = frameTime;
             mNextFrameTimeNanos = frameTime + interval;
         }
         try {
             for (int type = 0; type < 5; type++) {
-                ArrayList<Object[]> run = new ArrayList<>();
                 long phaseTime = System.nanoTime();
                 synchronized (this) {
                     ArrayList<Object[]> q = mQueues[type];
                     for (int i = 0; i < q.size(); ) {
                         Object[] e = q.get(i);
-                        if ((Long) e[2] <= phaseTime) { run.add(e); q.remove(i); }
+                        if ((Long) e[2] <= phaseTime) { mReady.add(e); q.remove(i); }
                         else i++;
                     }
                 }
-                for (Object[] e : run) {
+                for (int i = 0; i < mReady.size(); i++) {
+                    Object[] e = mReady.get(i);
                     if (e[0] instanceof FrameCallback) ((FrameCallback) e[0]).doFrame(mLastFrameTimeNanos);
                     else ((Runnable) e[0]).run();
                 }
+                mReady.clear();
             }
         } finally {
+            mReady.clear();
             synchronized (this) {
                 mInFrame = false;
-                for (ArrayList<Object[]> q : mQueues) {
-                    if (!q.isEmpty()) { schedule(); break; }
-                }
+                schedule();
             }
         }
     }
@@ -101,7 +123,7 @@ public final class Choreographer {
     public static long subtractFrameDelay(long p0) { return 0L; }
     public long getExpectedPresentationTimeMillis() { return 0L; }
     public long getFrameDeadline() { return 0L; }
-    public long getLastFrameTimeNanos() { return 0L; }
+    public long getLastFrameTimeNanos() { return mLastFrameTimeNanos; }
     public long getLatestExpectedPresentTimeNanos() { return 0L; }
     public android.os.Looper getLooper() { return null; }
     public void onWaitForBufferRelease(long p0) {}

@@ -17,6 +17,7 @@ public class SurfaceTexture {
     private boolean mViewFramePending;
     private boolean mLocked, mReleased;
     private long mTimestamp, mLatchedTimestamp, mSerial, mUploaded = -1;
+    private int mUploadedWidth, mUploadedHeight;
     private OnFrameAvailableListener mListener;
     private android.os.Handler mHandler;
     /** The TextureView showing this texture, told when a frame arrives. */
@@ -152,9 +153,13 @@ public class SurfaceTexture {
     public void updateTexImage() {
         synchronized (mLock) {
             if (mReleased) throw new IllegalStateException("updateTexImage on a released SurfaceTexture");
-            if (mTex != 0 && mFront != null && mUploaded != mSerial
-                && husk.EGLNative.updateExternalTexture(mTex, mFront)) {
+            if (mTex == 0 || mFront == null || mUploaded == mSerial) return;
+            int width = mFront.getWidth(), height = mFront.getHeight();
+            boolean allocate = mUploaded < 0 || mUploadedWidth != width || mUploadedHeight != height;
+            if (husk.EGLNative.updateExternalTexture(mTex, mFront, allocate)) {
                 mUploaded = mSerial;
+                mUploadedWidth = width;
+                mUploadedHeight = height;
                 mLatchedTimestamp = mTimestamp;
             }
         }

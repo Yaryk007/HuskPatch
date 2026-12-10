@@ -1000,7 +1000,7 @@ NAT(EN_updateExternalTexture)
     jobj *bitmap = a[1].l;
     if (bitmap && !tl_AndroidBitmap_getInfo(NULL, bitmap, &info) && info.format == 1 &&
         info.stride == info.width * 4 && !tl_AndroidBitmap_lockPixels(NULL, bitmap, &pixels)) {
-        ret->z = tl_egl_update_external_texture((unsigned)a[0].i, pixels, (int)info.width, (int)info.height);
+        ret->z = tl_egl_update_external_texture((unsigned)a[0].i, pixels, (int)info.width, (int)info.height, a[2].z);
         tl_AndroidBitmap_unlockPixels(NULL, bitmap);
     }
     return true;
@@ -1012,7 +1012,7 @@ static const struct { const char *name, *sig; dvm_native_fn fn; } k_eglnative[] 
     { "createSurface", "(II)J", EN_createSurface }, { "destroySurface", "(J)V", EN_destroySurface },
     { "makeCurrent", "(JJ)Z", EN_makeCurrent }, { "swap", "(JJIIII)Z", EN_swap },
     { "readSurfaceBitmap", "(Landroid/graphics/Bitmap;)Z", EN_readSurfaceBitmap },
-    { "updateExternalTexture", "(ILandroid/graphics/Bitmap;)Z", EN_updateExternalTexture },
+    { "updateExternalTexture", "(ILandroid/graphics/Bitmap;Z)Z", EN_updateExternalTexture },
     { "isRenderThread", "()Z", EN_isRenderThread }, { "hide", "()V", EN_hide },
     { NULL, NULL, NULL },
 };
@@ -1200,10 +1200,11 @@ static void *gl_main(void *arg)
             swapBuffers(dpy, surf);
             atomic_fetch_add(&A.frames, 1);
         }
-        next += 1000000000ll / atomic_load(&g_java_refresh_rate);
+        int64_t interval = 1000000000ll / atomic_load(&g_java_refresh_rate);
+        next += interval;
         int64_t late = now_ns() - next;
-        if (late > 100000000ll) next = now_ns();
-        else if (late < 0) { struct timespec ts = { 0, (long)(-late) }; nanosleep(&ts, NULL); }
+        if (late >= interval) next += (late / interval) * interval;
+        if (late < 0) { struct timespec ts = { 0, (long)(-late) }; nanosleep(&ts, NULL); }
     }
     return NULL;
 }

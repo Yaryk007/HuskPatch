@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Map;
 
 /** Reads local movies through AVFoundation and exposes their compressed samples to Android apps. */
@@ -73,7 +74,7 @@ public final class MediaExtractor {
     public void unselectTrack(int index) {
         Cursor cursor = cursor(index);
         cursor.selected = false;
-        cursor.close();
+        cursor.closeReader();
     }
     public void seekTo(long timeUs, int mode) {
         if (mode < SEEK_TO_PREVIOUS_SYNC || mode > SEEK_TO_CLOSEST_SYNC) throw new IllegalArgumentException("Invalid seek mode");
@@ -135,6 +136,10 @@ public final class MediaExtractor {
         final long[] info = new long[3];
         int lengthSize;
         long reader;
+        long syncReader;
+        long[] syncTimes = new long[0];
+        int syncCount;
+        boolean syncComplete;
         byte[] sample;
         boolean selected;
         Cursor(int index) {
@@ -182,36 +187,79 @@ public final class MediaExtractor {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             if (count > 0 && readConfig(atoms, count, out)) format.setByteBuffer(key, ByteBuffer.wrap(out.toByteArray()));
         }
-        void close() {
+        void closeReader() {
             if (reader != 0) MediaAssetNative.closeReader(reader);
             reader = 0; sample = null;
         }
+        void close() {
+            closeReader();
+            if (syncReader != 0) MediaAssetNative.closeReader(syncReader);
+            syncReader = 0;
+        }
         void open(long start) {
-            close();
+            closeReader();
             reader = MediaAssetNative.reader(asset, index, start);
             next();
         }
         void seek(long pts, int mode) {
-            // For previous-sync, locate the keyframe on the sample timeline before reopening at its timestamp.
-            if (pts == 0 || mode == SEEK_TO_NEXT_SYNC || !mime.startsWith("video/")) {
+            if (!mime.startsWith("video/")) {
                 open(pts);
-                while (sample != null && mime.startsWith("video/") && (info[2] & SAMPLE_FLAG_SYNC) == 0) next();
                 return;
             }
-            open(0);
-            long previous = 0;
-            while (sample != null) {
-                if ((info[2] & SAMPLE_FLAG_SYNC) != 0) {
-                    if (pts() > pts) {
-                        if (mode == SEEK_TO_CLOSEST_SYNC && pts() - pts < pts - previous) return;
-                        break;
-                    }
-                    previous = pts();
-                    if (previous == pts) return;
-                }
-                next();
+            if (pts == 0) {
+                open(0);
+                while (sample != null && (info[2] & SAMPLE_FLAG_SYNC) == 0) next();
+                return;
             }
-            open(previous);
+
+            indexSyncThrough(pts);
+            long target = 0;
+            if (syncCount > 0) {
+                int upper = Arrays.binarySearch(syncTimes, 0, syncCount, pts);
+                if (upper >= 0) {
+                    target = syncTimes[upper];
+                } else {
+                    upper = -upper - 1;
+                    if (mode == SEEK_TO_NEXT_SYNC && upper == syncCount) {
+                        closeReader();
+                        return;
+                    }
+                    int lower = Math.max(0, upper - 1);
+                    boolean preferNext = mode == SEEK_TO_NEXT_SYNC ||
+                            (mode == SEEK_TO_CLOSEST_SYNC && upper < syncCount &&
+                             syncTimes[upper] - pts < pts - syncTimes[lower]);
+                    target = syncTimes[preferNext ? upper : lower];
+                }
+            } else if (mode == SEEK_TO_NEXT_SYNC) {
+                target = pts;
+            }
+            open(target);
+            while (sample != null && ((info[2] & SAMPLE_FLAG_SYNC) == 0 || pts() < target)) next();
+        }
+
+        // Keep a separate cursor at the end of the index. Scrubbing backwards and
+        // seeking within indexed ranges only need a binary search and the read at the keyframe.
+        void indexSyncThrough(long pts) {
+            if (syncComplete || (syncCount > 0 && syncTimes[syncCount - 1] >= pts)) return;
+            if (syncReader == 0) {
+                syncReader = MediaAssetNative.reader(asset, index, 0);
+                if (syncReader == 0) return;
+            }
+            for (;;) {
+                long timestamp = MediaAssetNative.nextSyncTime(syncReader);
+                if (timestamp == Long.MIN_VALUE) {
+                    MediaAssetNative.closeReader(syncReader);
+                    syncReader = 0;
+                    syncComplete = true;
+                    return;
+                }
+                if (syncCount > 0 && timestamp <= syncTimes[syncCount - 1]) continue;
+                if (syncCount == syncTimes.length) {
+                    syncTimes = Arrays.copyOf(syncTimes, Math.max(32, syncCount * 2));
+                }
+                syncTimes[syncCount++] = timestamp;
+                if (timestamp >= pts) return;
+            }
         }
         void next() {
             sample = reader == 0 ? null : MediaAssetNative.next(reader, info);
@@ -232,6 +280,17 @@ public final class MediaExtractor {
         return true;
     }
     private static byte[] annexB(byte[] sample, int lengthSize) {
+        if (lengthSize == START.length) {
+            for (int offset = 0; offset < sample.length;) {
+                if (sample.length - offset < START.length) return null;
+                int size = (sample[offset] & 255) << 24 | (sample[offset + 1] & 255) << 16 |
+                           (sample[offset + 2] & 255) << 8 | (sample[offset + 3] & 255);
+                if (size <= 0 || size > sample.length - offset - START.length) return null;
+                System.arraycopy(START, 0, sample, offset, START.length);
+                offset += START.length + size;
+            }
+            return sample;
+        }
         ByteArrayOutputStream out = new ByteArrayOutputStream(sample.length);
         for (int offset = 0; offset < sample.length;) {
             if (sample.length - offset < lengthSize) return null;
