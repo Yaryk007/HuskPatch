@@ -42,12 +42,6 @@ public final class OutlineClipTest {
         outline.huskClip(rect);
         check(rect.path == null && rect.box.equals(new Rect(1, 2, 3, 4)), "plain rect uses rectangular clip");
 
-        RenderNode node = new RenderNode("test");
-        node.huskAddEdgeStretch(0, .09f);
-        node.huskAddEdgeStretch(0, -.09f);
-        check(!node.clearStretch(), "opposite directions cancel");
-        node.huskAddEdgeStretch(.06f, 0);
-        check(node.clearStretch() && !node.clearStretch(), "clear resets pending stretch");
-        System.out.println("Outline and edge-stretch smoke checks passed");
+        System.out.println("Outline clipping smoke checks passed");
     }
 }

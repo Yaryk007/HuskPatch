@@ -4,91 +4,37 @@ import android.content.Context;
 import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RecordingCanvas;
-import android.os.SystemClock;
 
-/** Stretch modern scroll content at the edge, with a glow for legacy or software drawing. */
+/** The overscroll glow: a soft arc at the edge that grows with the pull and fades. */
 public class EdgeEffect {
     public static final BlendMode DEFAULT_BLEND_MODE = BlendMode.SRC_ATOP;
-    private int mWidth, mHeight, mColor = 0x66808080;
-    private final boolean mStretch;
-    private float mDistance, mReleaseDistance;
-    private long mReleaseStart = -1;
+    private int mWidth, mHeight, mColor = 0x33000000;
+    private float mPull, mGlow;
+    private long mReleaseStart;
+    private boolean mReleasing;
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    public EdgeEffect(Context c) { mStretch = c.getApplicationInfo().targetSdkVersion >= 31; }
-    public EdgeEffect(Context c, android.util.AttributeSet a) { this(c); }
+    public EdgeEffect(Context c) {}
+    public EdgeEffect(Context c, android.util.AttributeSet a) {}
     public void setSize(int w, int h) { mWidth = w; mHeight = h; }
-    public boolean isFinished() { return mDistance == 0; }
-    public void finish() { mDistance = mReleaseDistance = 0; mReleaseStart = -1; }
+    public boolean isFinished() { return mGlow <= 0.001f && mPull == 0; }
+    public void finish() { mPull = 0; mGlow = 0; mReleasing = false; }
     public void onPull(float d) { onPull(d, 0.5f); }
-    public void onPull(float d, float x) { onPullDistance(d, x); }
-    public float onPullDistance(float d, float x) {
-        if (!Float.isFinite(d) || d == 0) return 0;
-        float before = mDistance;
-        mDistance = Math.max(0, Math.min(1, mDistance + d));
-        mReleaseStart = -1;
-        return mDistance - before;
-    }
-    public float getDistance() { return mDistance; }
-    public void onRelease() {
-        if (mReleaseStart >= 0 || isFinished()) return;
-        mReleaseDistance = mDistance;
-        mReleaseStart = SystemClock.uptimeMillis();
-    }
-    public void onAbsorb(int v) {
-        mDistance = Math.max(mDistance, Math.min(0.3f, Math.abs((float) v) / 24000f));
-        mReleaseStart = -1;
-        onRelease();
-    }
+    public void onPull(float d, float x) { mReleasing = false; mPull = Math.max(0, Math.min(1, mPull + d)); mGlow = Math.min(1, mPull * 2); }
+    public float onPullDistance(float d, float x) { float before = mPull; onPull(d, x); return mPull - before; }
+    public float getDistance() { return mPull; }
+    public void onRelease() { if (!mReleasing && mGlow > 0) { mReleasing = true; mReleaseStart = android.os.SystemClock.uptimeMillis(); } mPull = 0; }
+    public void onAbsorb(int v) { mGlow = Math.min(1, Math.abs(v) / 8000f + 0.2f); mReleasing = true; mReleaseStart = android.os.SystemClock.uptimeMillis(); }
     public void setColor(int c) { mColor = c; }
     public int getColor() { return mColor; }
     public void setBlendMode(BlendMode m) {}
     public BlendMode getBlendMode() { return DEFAULT_BLEND_MODE; }
     public int getMaxHeight() { return mHeight; }
-    private void update() {
-        if (mReleaseStart < 0) return;
-        float t = (SystemClock.uptimeMillis() - mReleaseStart) / 56f;
-        if (t >= 7) { finish(); return; }
-        mDistance = (float) (mReleaseDistance * (1 + t) * Math.exp(-t));
-    }
-
-    float huskStretchAmount() {
-        if (!mStretch) return 0;
-        update();
-        return stretchForDistance(mDistance);
-    }
-
-    private static float stretchForDistance(float distance) {
-        // Small pulls were barely noticeable on a short list or timeline.
-        return 0.12f * distance / (0.08f + distance);
-    }
-
-    public static void huskStretchCanvas(Canvas c, int width, int height, float x, float y) {
-        c.clipRect(0, 0, width, height);
-        c.scale(1 + Math.abs(x), 1 + Math.abs(y), x < 0 ? width : 0, y < 0 ? height : 0);
-    }
-
-    static int huskBeginStretch(Canvas c, android.view.View view, float x, float y) {
-        if (x == 0 && y == 0) return -1;
-        int save = c.save();
-        int scrollX = view.getScrollX(), scrollY = view.getScrollY();
-        c.translate(scrollX, scrollY);
-        huskStretchCanvas(c, view.getWidth(), view.getHeight(), x, y);
-        c.translate(-scrollX, -scrollY);
-        return save;
-    }
-
     public boolean draw(Canvas c) {
-        update();
-        if (isFinished()) return false;
-        if (mStretch && c instanceof RecordingCanvas) {
-            ((RecordingCanvas) c).huskAddEdgeStretch(stretchForDistance(mDistance));
-            return true;
-        }
-        float glow = Math.min(1, mDistance * 2);
-        int a = (int) (((mColor >>> 24) & 0xFF) * glow);
+        if (mReleasing) { float t = (android.os.SystemClock.uptimeMillis() - mReleaseStart) / 300f; if (t >= 1) { finish(); return false; } mGlow *= 1 - t * 0.5f; }
+        if (mGlow <= 0.001f) return false;
+        int a = (int) (((mColor >>> 24) & 0xFF) * mGlow);
         mPaint.setColor((mColor & 0xFFFFFF) | (a << 24));
-        float h = Math.min(mHeight, mWidth * 0.6f) * (0.3f + 0.7f * glow);
+        float h = Math.min(mHeight, mWidth * 0.6f) * (0.3f + 0.7f * mGlow);
         c.drawOval(-mWidth * 0.25f, -h, mWidth * 1.25f, h, mPaint);
         return true;
     }

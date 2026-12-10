@@ -535,14 +535,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Fi
         if (drawSel && mDrawSelectorOnTop) { mSelector.setBounds(mSelectorRect); mSelector.draw(c); }
     }
     @Override public void draw(Canvas c) {
-        float stretch = mEdgeGlowTop.huskStretchAmount() - mEdgeGlowBottom.huskStretchAmount();
-        int stretched = EdgeEffect.huskBeginStretch(c, this, 0, stretch);
         super.draw(c);
-        if (stretched >= 0) {
-            c.restoreToCount(stretched);
-            postInvalidateOnAnimation();
-            return;
-        }
         if (!mEdgeGlowTop.isFinished()) { int s = c.save(); c.translate(mPaddingLeft, 0); mEdgeGlowTop.setSize(getWidth() - mPaddingLeft - mPaddingRight, getHeight()); if (mEdgeGlowTop.draw(c)) invalidate(); c.restoreToCount(s); }
         if (!mEdgeGlowBottom.isFinished()) { int s = c.save(); int w = getWidth() - mPaddingLeft - mPaddingRight; c.translate(-w + mPaddingLeft, getHeight()); c.rotate(180, w, 0); mEdgeGlowBottom.setSize(w, getHeight()); if (mEdgeGlowBottom.draw(c)) invalidate(); c.restoreToCount(s); }
     }

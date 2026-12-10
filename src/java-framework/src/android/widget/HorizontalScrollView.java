@@ -126,7 +126,7 @@ public class HorizontalScrollView extends FrameLayout {
                 if (overScrollBy(deltaX, 0, mScrollX, 0, range, 0, mOverscrollDistance, 0, true)) mVelocityTracker.clear();
                 final int pulledToX = oldX + deltaX;
                 if (range > 0) {
-                    if (pulledToX < 0) { mEdgeGlowLeft.onPull(-(float) deltaX / getWidth(), 1.f - ev.getY(activePointerIndex) / getHeight()); if (!mEdgeGlowRight.isFinished()) mEdgeGlowRight.onRelease(); }
+                    if (pulledToX < 0) { mEdgeGlowLeft.onPull((float) deltaX / getWidth(), 1.f - ev.getY(activePointerIndex) / getHeight()); if (!mEdgeGlowRight.isFinished()) mEdgeGlowRight.onRelease(); }
                     else if (pulledToX > range) { mEdgeGlowRight.onPull((float) deltaX / getWidth(), ev.getY(activePointerIndex) / getHeight()); if (!mEdgeGlowLeft.isFinished()) mEdgeGlowLeft.onRelease(); }
                     if (!mEdgeGlowLeft.isFinished() || !mEdgeGlowRight.isFinished()) postInvalidateOnAnimation();
                 }
@@ -234,14 +234,7 @@ public class HorizontalScrollView extends FrameLayout {
         }
     }
     @Override public void draw(Canvas canvas) {
-        float stretch = mEdgeGlowLeft.huskStretchAmount() - mEdgeGlowRight.huskStretchAmount();
-        int stretched = EdgeEffect.huskBeginStretch(canvas, this, stretch, 0);
         super.draw(canvas);
-        if (stretched >= 0) {
-            canvas.restoreToCount(stretched);
-            postInvalidateOnAnimation();
-            return;
-        }
         final int scrollX = mScrollX;
         if (!mEdgeGlowLeft.isFinished()) { final int rc = canvas.save(); final int height = getHeight() - mPaddingTop - mPaddingBottom; canvas.rotate(270); canvas.translate(-height + mPaddingTop, Math.min(0, scrollX)); mEdgeGlowLeft.setSize(height, getWidth()); if (mEdgeGlowLeft.draw(canvas)) postInvalidateOnAnimation(); canvas.restoreToCount(rc); }
         if (!mEdgeGlowRight.isFinished()) { final int rc = canvas.save(); final int width = getWidth(), height = getHeight() - mPaddingTop - mPaddingBottom; canvas.rotate(90); canvas.translate(-mPaddingTop, -(Math.max(getScrollRange(), scrollX) + width)); mEdgeGlowRight.setSize(height, width); if (mEdgeGlowRight.draw(canvas)) postInvalidateOnAnimation(); canvas.restoreToCount(rc); }
