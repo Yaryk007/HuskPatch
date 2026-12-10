@@ -498,6 +498,7 @@ public final class ViewRoot implements ViewParent {
     // ---- ViewParent (the root of a window has no parent view)
     public boolean isLayoutRequested() { return mLayoutRequested; }
     public void requestTransparentRegion(View child) {}
+    @Override public void onDescendantInvalidated(View child, View target) { scheduleFrame(); }
     public void invalidateChild(View child, Rect r) { scheduleFrame(); }
     public ViewParent invalidateChildInParent(int[] loc, Rect r) { scheduleFrame(); return null; }
     public ViewParent getParent() { return null; }

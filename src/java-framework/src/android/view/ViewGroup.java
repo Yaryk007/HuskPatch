@@ -345,6 +345,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     @Override protected abstract void onLayout(boolean changed, int l, int t, int r, int b);
     @Override public void requestLayout() { super.requestLayout(); }
     public void requestTransparentRegion(View child) {}
+    @Override public void onDescendantInvalidated(View child, View target) { invalidate(); }
     public void invalidateChild(View child, Rect r) { invalidate(); }
     public ViewParent invalidateChildInParent(int[] loc, Rect r) { invalidate(); return null; }
     public void recomputeViewAttributes(View child) {}

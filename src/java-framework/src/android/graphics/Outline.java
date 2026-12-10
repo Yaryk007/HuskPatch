@@ -3,7 +3,7 @@ public final class Outline {
     public Rect mRect; public float mRadius; public float mAlpha = 1; public Path mPath;
     public Outline() {}
     public Outline(Outline o) { set(o); }
-    public void set(Outline o) { mRect = o.mRect == null ? null : new Rect(o.mRect); mRadius = o.mRadius; mAlpha = o.mAlpha; mPath = o.mPath; }
+    public void set(Outline o) { mRect = o.mRect == null ? null : new Rect(o.mRect); mRadius = o.mRadius; mAlpha = o.mAlpha; mPath = o.mPath == null ? null : new Path(o.mPath); }
     public void setEmpty() { mRect = null; mPath = null; }
     public boolean isEmpty() { return mRect == null && mPath == null; }
     public boolean canClip() { return true; }
@@ -13,9 +13,23 @@ public final class Outline {
     public void setRect(Rect r) { setRect(r.left, r.top, r.right, r.bottom); }
     public void setRoundRect(int l, int t, int r, int b, float radius) { mRect = new Rect(l, t, r, b); mRadius = radius; mPath = null; }
     public void setRoundRect(Rect r, float radius) { setRoundRect(r.left, r.top, r.right, r.bottom, radius); }
-    public void setOval(int l, int t, int r, int b) { setRoundRect(l, t, r, b, Math.min(r - l, b - t) / 2f); }
+    public void setOval(int l, int t, int r, int b) {
+        if (r <= l || b <= t) { setEmpty(); return; }
+        if (r - l == b - t) { setRoundRect(l, t, r, b, (r - l) / 2f); return; }
+        Path p = new Path();
+        p.addOval(l, t, r, b, Path.Direction.CW);
+        setPath(p);
+    }
     public void setOval(Rect r) { setOval(r.left, r.top, r.right, r.bottom); }
-    public void setPath(Path p) { mPath = p; mRect = null; }
+    public void setPath(Path p) { mPath = p == null || p.isEmpty() ? null : new Path(p); mRect = null; }
+    void huskClip(Canvas c) {
+        if (mPath != null) c.clipPath(mPath);
+        else if (mRect != null && mRadius > 0) {
+            Path p = new Path();
+            p.addRoundRect(new RectF(mRect), mRadius, mRadius, Path.Direction.CW);
+            c.clipPath(p);
+        } else if (mRect != null) c.clipRect(mRect);
+    }
     public void setConvexPath(Path p) { setPath(p); }
     public boolean getRect(Rect out) { if (mRect == null) return false; out.set(mRect); return true; }
     public float getRadius() { return mRadius; }

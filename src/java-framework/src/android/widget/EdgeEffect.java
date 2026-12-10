@@ -10,7 +10,7 @@ import android.os.SystemClock;
 /** Stretch modern scroll content at the edge, with a glow for legacy or software drawing. */
 public class EdgeEffect {
     public static final BlendMode DEFAULT_BLEND_MODE = BlendMode.SRC_ATOP;
-    private int mWidth, mHeight, mColor = 0x33000000;
+    private int mWidth, mHeight, mColor = 0x66808080;
     private final boolean mStretch;
     private float mDistance, mReleaseDistance;
     private long mReleaseStart = -1;
@@ -19,11 +19,11 @@ public class EdgeEffect {
     public EdgeEffect(Context c, android.util.AttributeSet a) { this(c); }
     public void setSize(int w, int h) { mWidth = w; mHeight = h; }
     public boolean isFinished() { return mDistance == 0; }
-    public void finish() { mDistance = 0; mReleaseStart = -1; }
+    public void finish() { mDistance = mReleaseDistance = 0; mReleaseStart = -1; }
     public void onPull(float d) { onPull(d, 0.5f); }
     public void onPull(float d, float x) { onPullDistance(d, x); }
     public float onPullDistance(float d, float x) {
-        if (!Float.isFinite(d)) return 0;
+        if (!Float.isFinite(d) || d == 0) return 0;
         float before = mDistance;
         mDistance = Math.max(0, Math.min(1, mDistance + d));
         mReleaseStart = -1;
@@ -55,7 +55,12 @@ public class EdgeEffect {
     float huskStretchAmount() {
         if (!mStretch) return 0;
         update();
-        return 0.12f * mDistance / (0.15f + mDistance);
+        return stretchForDistance(mDistance);
+    }
+
+    private static float stretchForDistance(float distance) {
+        // Small pulls were barely noticeable on a short list or timeline.
+        return 0.12f * distance / (0.08f + distance);
     }
 
     public static void huskStretchCanvas(Canvas c, int width, int height, float x, float y) {
@@ -77,7 +82,7 @@ public class EdgeEffect {
         update();
         if (isFinished()) return false;
         if (mStretch && c instanceof RecordingCanvas) {
-            ((RecordingCanvas) c).huskAddEdgeStretch(0.12f * mDistance / (0.15f + mDistance));
+            ((RecordingCanvas) c).huskAddEdgeStretch(stretchForDistance(mDistance));
             return true;
         }
         float glow = Math.min(1, mDistance * 2);
