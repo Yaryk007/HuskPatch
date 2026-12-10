@@ -351,18 +351,33 @@ NAT(M_configure)
     }
     return true;
 }
-/* decode(h, data, len, ptsUs, flags): one access unit or packet; csd (BUFFER_FLAG_CODEC_CONFIG) goes through here too */
+static uint8_t *media_buffer(jobj *buffer, size_t offset, size_t bytes)
+{
+    if (!buffer || dvm_object_class(buffer) != dvm_class_named("java/nio/DirectByteBuffer")) return NULL;
+    dvm_class *base = dvm_class_of(dvm_class_named("java/nio/Buffer"));
+    dvm_field *address = base ? dvm_find_field(base, "address", false) : NULL;
+    dvm_field *capacity = base ? dvm_find_field(base, "capacity", false) : NULL;
+    if (!address || !capacity) return NULL;
+    jvalue *slots = dvm_slots(buffer);
+    uint8_t *data = (uint8_t *)(uintptr_t)slots[address->slot].j;
+    int32_t available = slots[capacity->slot].i;
+    if (!data || available <= 0 || offset > (size_t)available || bytes > (size_t)available - offset) return NULL;
+    return data + offset;
+}
+
+/* Decoding is synchronous. Borrow the active region of the codec's input slot. */
 NAT(M_decode)
 {
     (void)self;
     codec *c = C;
-    jobj *b = a[1].l;
-    size_t n = b ? (size_t)a[2].i : 0;
-    if (b && n > b->arr.len) n = b->arr.len;
-    const uint8_t *d = b ? b->arr.data : NULL;
-    if (c->kind == K_AVC || c->kind == K_HEVC) video_decode(c, d, n, a[3].j, a[4].i);
-    else if (a[4].i & 2) audio_open(c, d, n, c->rate, c->channels);           /* codec config: an AudioSpecificConfig */
-    else audio_decode(c, d, n, a[3].j);
+    int offset = a[2].i, length = a[3].i;
+    *ret = I(-1);
+    if (!c || offset < 0 || length < 0) return true;
+    const uint8_t *d = length ? media_buffer(a[1].l, offset, length) : NULL;
+    if (length && !d) return true;
+    if (c->kind == K_AVC || c->kind == K_HEVC) video_decode(c, d, length, a[4].j, a[5].i);
+    else if (a[5].i & 2) audio_open(c, d, length, c->rate, c->channels);
+    else audio_decode(c, d, length, a[4].j);
     *ret = I(0);
     return true;
 }
@@ -480,20 +495,12 @@ NAT(M_copyImage)
 {
     (void)self;
     frame *f = (frame *)(uintptr_t)a[0].j;
-    jobj *buffer = a[1].l;
     *ret = Z(false);
-    if (!f || !buffer || a[2].i <= 0 || a[3].i <= 0) return true;
-    if (dvm_object_class(buffer) != dvm_class_named("java/nio/DirectByteBuffer")) return true;
+    if (!f || a[2].i <= 0 || a[3].i <= 0) return true;
     size_t width = a[2].i, height = a[3].i;
     size_t bytes = width * height + 2 * ((width + 1) / 2) * ((height + 1) / 2);
-    dvm_class *base = dvm_class_of(dvm_class_named("java/nio/Buffer"));
-    dvm_field *address = base ? dvm_find_field(base, "address", false) : NULL;
-    dvm_field *capacity = base ? dvm_find_field(base, "capacity", false) : NULL;
-    if (!address || !capacity) return true;
-    jvalue *slots = dvm_slots(buffer);
-    uint8_t *dst = (uint8_t *)(uintptr_t)slots[address->slot].j;
-    int32_t available = slots[capacity->slot].i;
-    if (!dst || available <= 0 || bytes > (size_t)available) return true;
+    uint8_t *dst = media_buffer(a[1].l, 0, bytes);
+    if (!dst) return true;
 
     CVPixelBufferRef pb = f->pb;
     frame_rect r = frame_bounds(pb);
@@ -550,7 +557,7 @@ static const struct { const char *name, *sig; dvm_native_fn fn; } k_media[] = {
     { "supported", "(Ljava/lang/String;)Z", M_supported },
     { "create", "(Ljava/lang/String;)J", M_create },
     { "configure", "(JIIIIZ[B[B[B)Z", M_configure },
-    { "decode", "(J[BIJI)I", M_decode },
+    { "decode", "(JLjava/nio/ByteBuffer;IIJI)I", M_decode },
     { "nextFrame", "(J[J)J", M_nextFrame },
     { "nextPcm", "(J[J)[B", M_nextPcm },
     { "renderFrame", "(JLandroid/graphics/Bitmap;)Z", M_renderFrame },

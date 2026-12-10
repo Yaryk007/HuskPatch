@@ -50,11 +50,12 @@ public final class MediaCodec {
     public static final int VIDEO_SCALING_MODE_SCALE_TO_FIT = 1;
     public static final int VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING = 2;
     private static final int INPUTS = 8, ST_UNINITIALIZED = 0, ST_CONFIGURED = 1, ST_RUNNING = 2, ST_RELEASED = 3;
+    private static final java.util.ArrayList<ByteBuffer> sAvailableBuffers = new java.util.ArrayList<>();
     private static final class Out {
         int index = -1;
         long pts, frame;
         int flags, size, width, height;
-        ByteBuffer data;
+        ByteBuffer data, pooled;
         DecodedImage image;
     }
     private final String mName, mMime;
@@ -68,6 +69,7 @@ public final class MediaCodec {
     private boolean mImageOutput;
     private MediaFormat mInputFormat, mOutputFormat;
     private ByteBuffer[] mInputs;
+    private int mInputCapacity;
     private final ArrayDeque<Integer> mFreeInputs = new ArrayDeque<>();
     private final ArrayDeque<Out> mQueue = new ArrayDeque<>();
     private Out[] mSlots = new Out[16];
@@ -133,10 +135,9 @@ public final class MediaCodec {
             if (!husk.MediaCodecNative.configure(mNative, w, h, rate, ch, mImageOutput,
                     bytes(f.getByteBuffer("csd-0")), bytes(f.getByteBuffer("csd-1")), bytes(f.getByteBuffer("csd-2"))))
                 throw new CodecException(0x80001000, "the codec refused the format " + format);
-            int max = f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0);
-            if (max <= 0) max = mVideo ? Math.max(1 << 20, w * h * 3 / 2) : 1 << 16;
+            mInputCapacity = f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0);
+            if (mInputCapacity <= 0) mInputCapacity = mVideo ? Math.max(1 << 20, w * h * 3 / 2) : 1 << 16;
             mInputs = new ByteBuffer[INPUTS];
-            for (int i = 0; i < INPUTS; i++) mInputs[i] = ByteBuffer.allocateDirect(max).order(ByteOrder.nativeOrder());
             if (mVideo) {
                 int s = husk.MediaCodecNative.size(mNative);
                 mOutW = s > 0 ? s >>> 16 : w; mOutH = s > 0 ? s & 0xffff : h;
@@ -178,10 +179,7 @@ public final class MediaCodec {
         mOutW = w; mOutH = h;
         mFormatPending = false; mFormatPendingFirst = true;
         mInputs = mVideo ? new ByteBuffer[0] : new ByteBuffer[INPUTS];
-        if (!mVideo) {
-            int capacity = Math.max(4096, Math.min(1024 * 1024, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)));
-            for (int i = 0; i < INPUTS; i++) mInputs[i] = ByteBuffer.allocateDirect(capacity).order(ByteOrder.nativeOrder());
-        }
+        if (!mVideo) mInputCapacity = Math.max(4096, Math.min(1024 * 1024, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)));
         mState = ST_CONFIGURED;
     }
 
@@ -265,29 +263,84 @@ public final class MediaCodec {
             return mFreeInputs.poll();
         }
     }
-    public ByteBuffer getInputBuffer(int i) { if (mInputs == null || i < 0 || i >= mInputs.length) return null; ByteBuffer b = mInputs[i]; b.clear(); return b; }
-    public ByteBuffer[] getInputBuffers() { if (mInputs != null) for (ByteBuffer b : mInputs) b.clear(); return mInputs; }
+    // Retire backing storage to a shared pool because the runtime does not
+    // collect large direct buffers during playback.
+    private static ByteBuffer takeBuffer(int size) {
+        synchronized (sAvailableBuffers) {
+            int best = -1, smallest = Integer.MAX_VALUE;
+            for (int i = 0; i < sAvailableBuffers.size(); i++) {
+                int capacity = sAvailableBuffers.get(i).capacity();
+                if (capacity >= size && (best < 0 || capacity < smallest)) {
+                    best = i;
+                    smallest = capacity;
+                    if (capacity == size) break;
+                }
+            }
+            if (best >= 0) {
+                ByteBuffer buffer = sAvailableBuffers.remove(best);
+                buffer.clear();
+                return buffer;
+            }
+        }
+        return ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
+    }
+    private static void returnBuffer(ByteBuffer buffer) {
+        if (buffer == null) return;
+        synchronized (sAvailableBuffers) { sAvailableBuffers.add(buffer); }
+    }
+    private void returnInputs() {
+        if (mInputs == null) return;
+        for (int i = 0; i < mInputs.length; i++) {
+            returnBuffer(mInputs[i]);
+            mInputs[i] = null;
+        }
+    }
+    public ByteBuffer getInputBuffer(int i) {
+        synchronized (mLock) {
+            if (mInputs == null || mState == ST_RELEASED || i < 0 || i >= mInputs.length) return null;
+            if (mInputs[i] == null) mInputs[i] = takeBuffer(mInputCapacity);
+            mInputs[i].clear();
+            return mInputs[i];
+        }
+    }
+    public ByteBuffer[] getInputBuffers() {
+        synchronized (mLock) {
+            if (mInputs != null) for (int i = 0; i < mInputs.length; i++) getInputBuffer(i);
+            return mInputs;
+        }
+    }
     public android.media.Image getInputImage(int i) { return null; }
     public void queueInputBuffer(int index, int offset, int size, long ptsUs, int flags) {
         if (index < 0 || index >= INPUTS) throw new IllegalArgumentException("bad input index " + index);
-        synchronized (mLock) { requireRunning(); if (index >= mInputs.length) throw new IllegalStateException("Surface input"); }
-        byte[] data = new byte[Math.max(0, size)];
-        if (size > 0) { ByteBuffer d = mInputs[index].duplicate(); d.clear(); d.position(offset); d.get(data, 0, size); }
-        if (mEncoder) {
-            synchronized (mLock) {
-                requireRunning();
+        int gen;
+        synchronized (mLock) {
+            requireRunning();
+            if (index >= mInputs.length) throw new IllegalStateException("Surface input");
+            ByteBuffer input = mInputs[index];
+            if (offset < 0 || size < 0 || (size > 0 && (input == null || offset > input.capacity() - size)))
+                throw new IllegalArgumentException("Input exceeds buffer");
+            if (mEncoder) {
                 if (mEncoderEnded) throw new IllegalStateException("Encoder already reached end of stream");
-                if (data.length > 0 && !MediaEncoderNative.pcm(mNative, data, ptsUs))
-                    throw new CodecException(0x80001000, "Could not encode PCM as AAC");
+                if (size > 0) {
+                    byte[] data = new byte[size];
+                    ByteBuffer copy = input.duplicate();
+                    copy.clear();
+                    copy.position(offset);
+                    copy.get(data);
+                    if (!MediaEncoderNative.pcm(mNative, data, ptsUs))
+                        throw new CodecException(0x80001000, "Could not encode PCM as AAC");
+                }
                 collectEncoder();
                 if ((flags & BUFFER_FLAG_END_OF_STREAM) != 0) {
                     finishEncoder(ptsUs);
                     return;
                 }
-            }
-        } else decode(data, size, ptsUs, flags);
-        int gen;
-        synchronized (mLock) { mFreeInputs.add(index); mLock.notifyAll(); gen = mGeneration; }
+            } else decode(input, offset, size, ptsUs, flags);
+            if (mCallback == null) mFreeInputs.addFirst(index);
+            else mFreeInputs.addLast(index);
+            mLock.notifyAll();
+            gen = mGeneration;
+        }
         if (mCallback != null) postInput(gen, index);
     }
     public void queueSecureInputBuffer(int index, int offset, CryptoInfo info, long ptsUs, int flags) {
@@ -300,8 +353,9 @@ public final class MediaCodec {
         for (Object o : infos) { BufferInfo b = (BufferInfo) o; queueInputBuffer(index, b.offset, b.size, b.presentationTimeUs, b.flags); }
     }
     public void queueSecureInputBuffers(int index, ArrayDeque infos, ArrayDeque cryptos) { throw new CryptoException(CryptoException.ERROR_UNSUPPORTED_OPERATION, "Husk cannot decrypt protected media"); }
-    private void decode(byte[] data, int size, long pts, int flags) {
-        husk.MediaCodecNative.decode(mNative, data, size, pts, flags);
+    private void decode(ByteBuffer data, int offset, int size, long pts, int flags) {
+        if (husk.MediaCodecNative.decode(mNative, data, offset, size, pts, flags) < 0)
+            throw new IllegalArgumentException("Could not access decoder input buffer");
         collect();
         if ((flags & BUFFER_FLAG_END_OF_STREAM) != 0) { Out e = new Out(); e.pts = pts; e.flags = BUFFER_FLAG_END_OF_STREAM; emit(e, false); }
     }
@@ -321,7 +375,9 @@ public final class MediaCodec {
             } else {
                 byte[] p = husk.MediaCodecNative.nextPcm(mNative, mInfo);
                 if (p == null) return;
-                o.data = ByteBuffer.allocateDirect(p.length).order(ByteOrder.nativeOrder()); o.data.put(p); o.data.flip();
+                o.pooled = o.data = takeBuffer(p.length);
+                o.data.put(p);
+                o.data.flip();
                 o.size = p.length; o.pts = mInfo[0];
                 if ((int) mInfo[1] != mRate || (int) mInfo[2] != mChannels || mFormatPendingFirst) { mRate = (int) mInfo[1]; mChannels = (int) mInfo[2]; mOutputFormat = audioFormat(mRate, mChannels); changed = true; }
             }
@@ -399,13 +455,21 @@ public final class MediaCodec {
     private boolean copyImage(Out o) {
         if (o.data != null) return true;
         if (o.size <= 0) return false;
-        ByteBuffer pixels = ByteBuffer.allocateDirect(o.size);
+        ByteBuffer pixels = takeBuffer(o.size);
         if (!husk.MediaCodecNative.copyImage(o.frame, pixels, o.width, o.height)) {
+            returnBuffer(pixels);
             android.util.Log.w("MediaCodec", "Could not read decoded " + o.width + "x" + o.height + " video frame");
             return false;
         }
+        pixels.limit(o.size);
+        o.pooled = pixels;
         o.data = pixels.asReadOnlyBuffer();
         return true;
+    }
+    private static void retireBuffer(Out out) {
+        if (out.image != null) out.image.close();
+        returnBuffer(out.pooled);
+        out.pooled = null;
     }
     public MediaFormat getOutputFormat() { synchronized (mLock) { if (mState == ST_UNINITIALIZED) throw new IllegalStateException(); return new MediaFormat(mOutputFormat); } }
     public MediaFormat getOutputFormat(int i) { return getOutputFormat(); }
@@ -418,7 +482,7 @@ public final class MediaCodec {
             if (mState != ST_RUNNING) throw new IllegalStateException("releaseOutputBuffer when not executing");
             if (index < 0 || index >= mSlots.length || mSlots[index] == null) throw new IllegalStateException("output buffer " + index + " is not dequeued");
             o = mSlots[index]; mSlots[index] = null;
-            if (o.image != null) o.image.close();
+            retireBuffer(o);
         }
         if (o.frame == 0) return;
         if (TRACE && !render) mSkipped++;
@@ -468,7 +532,7 @@ public final class MediaCodec {
             mQueue.clear();
         }
         for (Out o : drop) {
-            if (o.image != null) o.image.close();
+            retireBuffer(o);
             if (o.frame != 0) husk.MediaCodecNative.freeFrame(o.frame);
         }
     }
@@ -492,6 +556,7 @@ public final class MediaCodec {
                 if (mState == ST_RELEASED) throw new IllegalStateException();
                 mGeneration++;
                 closeEncoder();
+                returnInputs();
                 dropOutputs();
                 mState = ST_UNINITIALIZED;
                 mLock.notifyAll();
@@ -507,6 +572,7 @@ public final class MediaCodec {
         stop();
         synchronized (mLock) {
             if (mNative != 0) husk.MediaCodecNative.destroy(mNative);
+            returnInputs();
             mNative = mEncoder ? 0 : husk.MediaCodecNative.create(mMime);
             mState = ST_UNINITIALIZED; mCallback = null; mCallbackHandler = null; mFormatPending = false; mFormatPendingFirst = true;
         }
@@ -516,6 +582,7 @@ public final class MediaCodec {
             if (mState == ST_RELEASED) return;
             mGeneration++; mState = ST_RELEASED;
             if (mEncoder) closeEncoder();
+            returnInputs();
             mLock.notifyAll();
         }
         dropOutputs();

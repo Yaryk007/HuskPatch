@@ -40,16 +40,21 @@ public class SurfaceTexture {
     }
     /** The buffer size producers draw at (the consumer's size when it never set one). */
     public int[] huskSize() { synchronized (mLock) { return new int[] { mW, mH }; } }
+    private Bitmap prepareBackLocked(int width, int height) {
+        if (mBack != null && mBack.getWidth() == width && mBack.getHeight() == height) return mBack;
+        if (mBackCanvas != null) mBackCanvas.huskRelease();
+        mBackCanvas = null;
+        if (mBack != null) mBack.recycle();
+        mBack = null;
+        mBack = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        return mBack;
+    }
     public Canvas huskLock(Rect dirty) {
         synchronized (mLock) {
             if (mReleased) return null;
             while (mLocked) { try { mLock.wait(); } catch (InterruptedException e) { return null; } if (mReleased) return null; }
             int w = mW > 0 ? mW : 1, h = mH > 0 ? mH : 1;
-            if (mBack == null || mBack.getWidth() != w || mBack.getHeight() != h) {
-                if (mBackCanvas != null) mBackCanvas.huskRelease();
-                mBack = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                mBackCanvas = null;
-            }
+            prepareBackLocked(w, h);
             if (mBackCanvas == null) mBackCanvas = new Canvas(mBack);
             mLocked = true;
             mBackCanvas.save();
@@ -64,6 +69,7 @@ public class SurfaceTexture {
             c.restore();
             if (!mReleased) publishLocked(timestampNs);
             mLocked = false;
+            if (mReleased) releaseFramesLocked();
             mLock.notifyAll();
         }
         notifyFrame();
@@ -75,12 +81,7 @@ public class SurfaceTexture {
         synchronized (mLock) {
             if (mReleased) return false;
             if (mLocked) return true;
-            if (mBack == null || mBack.getWidth() != width || mBack.getHeight() != height) {
-                if (mBackCanvas != null) mBackCanvas.huskRelease();
-                mBack = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-                mBackCanvas = null;
-            }
-            frame = mBack;
+            frame = prepareBackLocked(width, height);
             mLocked = true;
         }
         boolean posted = false;
@@ -91,6 +92,7 @@ public class SurfaceTexture {
             synchronized (mLock) {
                 if (posted && !mReleased) publishLocked(System.nanoTime());
                 mLocked = false;
+                if (mReleased) releaseFramesLocked();
                 mLock.notifyAll();
             }
         }
@@ -196,6 +198,21 @@ public class SurfaceTexture {
     public long getTimestamp() { synchronized (mLock) { return mLatchedTimestamp; } }
     public int getDataSpace() { return 0; }
     public boolean isSingleBuffered() { return false; }
-    public void release() { synchronized (mLock) { mReleased = true; mLock.notifyAll(); } }
+    private void releaseFramesLocked() {
+        if (mFrontCanvas != null) mFrontCanvas.huskRelease();
+        if (mBackCanvas != null) mBackCanvas.huskRelease();
+        if (mFront != null) mFront.recycle();
+        if (mBack != null) mBack.recycle();
+        mFrontCanvas = mBackCanvas = null;
+        mFront = mBack = null;
+    }
+
+    public void release() {
+        synchronized (mLock) {
+            mReleased = true;
+            if (!mLocked) releaseFramesLocked();
+            mLock.notifyAll();
+        }
+    }
     public boolean isReleased() { return mReleased; }
 }
