@@ -3,12 +3,12 @@ name: Build IPA
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/keyflow-ipa-test]
+    branches: [codex/keyflow-ipa-fallback]
     paths-ignore: ["**.md", "docs/**"]
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
