@@ -12,5 +12,6 @@ public final class EGLNative {
     public static native boolean isRenderThread();
     public static native boolean readSurfaceBitmap(android.graphics.Bitmap bitmap);
     public static native boolean updateExternalTexture(int texture, android.graphics.Bitmap bitmap, boolean allocate);
+    public static native boolean uploadBitmap(int target, int level, int x, int y, android.graphics.Bitmap bitmap, boolean replace);
     public static native void hide();
 }

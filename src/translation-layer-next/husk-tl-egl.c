@@ -284,8 +284,13 @@ static bool comp_surface(EGLSurface s)
 }
 bool tl_egl_read_rgba_ordered(void *pixels, int width, int height, bool top_first)
 {
-    if (!E.ready || !a_glReadPixels || !pixels || width <= 0 || height <= 0 ||
-        !a_eglGetCurrentSurface(0x305A /* EGL_READ */)) return false;
+    if (!E.ready || !a_glReadPixels || !pixels || width <= 0 || height <= 0) return false;
+    EGLSurface surface = a_eglGetCurrentSurface(0x305A /* EGL_READ */);
+    EGLDisplay display = a_eglGetCurrentDisplay();
+    EGLint surface_width = 0, surface_height = 0;
+    if (!surface || !display || !a_eglQuerySurface(display, surface, EGL_WIDTH, &surface_width) ||
+        !a_eglQuerySurface(display, surface, EGL_HEIGHT, &surface_height) ||
+        width > surface_width || height > surface_height) return false;
     const unsigned char *(*getString)(unsigned) = a_eglGetProcAddress("glGetString");
     void (*bindBuffer)(unsigned, unsigned) = a_eglGetProcAddress("glBindBuffer");
     const char *version = getString ? (const char *)getString(0x1F02 /* GL_VERSION */) : NULL;
@@ -312,7 +317,14 @@ bool tl_egl_read_rgba_ordered(void *pixels, int width, int height, bool top_firs
         a_glPixelStorei(0x93A4, top_first);
     }
     a_glBindFramebuffer(target, 0);
+    void (*readBuffer)(unsigned) = es3 ? a_eglGetProcAddress("glReadBuffer") : NULL;
+    int previous_read_buffer = 0x0405 /* GL_BACK */;
+    if (readBuffer) {
+        a_glGetIntegerv(0x0C02 /* GL_READ_BUFFER */, &previous_read_buffer);
+        if (previous_read_buffer != 0x0405) readBuffer(0x0405);
+    }
     a_glReadPixels(0, 0, width, height, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, pixels);
+    if (readBuffer && previous_read_buffer != 0x0405) readBuffer((unsigned)previous_read_buffer);
     a_glBindFramebuffer(target, (unsigned)fb);
     if (pack_reverse) a_glPixelStorei(0x93A4, previous_reverse);
     for (int i = 0; i < count; i++) a_glPixelStorei(pack[i], saved[i]);
@@ -337,38 +349,47 @@ bool tl_egl_read_rgba(void *pixels, int width, int height)
     return tl_egl_read_rgba_ordered(pixels, width, height, false);
 }
 
-/* ANGLE/Metal exposes no external texture target. Java apps sample their SurfaceTexture frames as 2D textures. */
-bool tl_egl_update_external_texture(unsigned texture, const void *pixels, int width, int height, bool allocate)
+bool tl_egl_upload_rgba(unsigned target, int level, int x, int y, const void *pixels, int width, int height, bool replace)
 {
-    if (!E.ready || !texture || !pixels || width <= 0 || height <= 0 || !a_eglGetCurrentContext()) return false;
-    void (*bindTexture)(unsigned, unsigned) = a_eglGetProcAddress("glBindTexture");
+    if (!E.ready || !pixels || width <= 0 || height <= 0 || !a_eglGetCurrentContext()) return false;
     void (*texImage)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *) = a_eglGetProcAddress("glTexImage2D");
     void (*texSubImage)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *) = a_eglGetProcAddress("glTexSubImage2D");
     void (*bindBuffer)(unsigned, unsigned) = a_eglGetProcAddress("glBindBuffer");
     const unsigned char *(*getString)(unsigned) = a_eglGetProcAddress("glGetString");
-    if (!bindTexture || !texImage) return false;
-    const unsigned target = 0x0DE1 /* GL_TEXTURE_2D */;
-    int original = 0, pbo = 0;
+    if (replace ? !texImage : !texSubImage) return false;
+    int pbo = 0;
     unsigned unpack[] = { 0x0CF5, 0x0CF2, 0x0CF3, 0x0CF4 }; /* alignment, row length, skip rows, skip pixels */
     int saved[4] = {0};
     const char *version = getString ? (const char *)getString(0x1F02) : NULL;
     bool es3 = version && strstr(version, "OpenGL ES 3.");
     int count = es3 ? 4 : 1;
-    a_glGetIntegerv(0x8069 /* GL_TEXTURE_BINDING_2D */, &original);
     if (es3 && bindBuffer) { a_glGetIntegerv(0x88EF, &pbo); bindBuffer(0x88EC, 0); }
     for (int i = 0; i < count; i++) {
         a_glGetIntegerv(unpack[i], &saved[i]);
         a_glPixelStorei(unpack[i], i == 0 ? 1 : 0);
     }
-    bindTexture(target, texture);
-    if (allocate || !texSubImage)
-        texImage(target, 0, 0x1908 /* RGBA */, width, height, 0, 0x1908, 0x1401 /* UNSIGNED_BYTE */, pixels);
+    if (replace)
+        texImage(target, level, 0x1908 /* RGBA */, width, height, 0, 0x1908, 0x1401 /* UNSIGNED_BYTE */, pixels);
     else
-        texSubImage(target, 0, 0, 0, width, height, 0x1908, 0x1401, pixels);
-    bindTexture(target, (unsigned)original);
+        texSubImage(target, level, x, y, width, height, 0x1908, 0x1401, pixels);
     for (int i = 0; i < count; i++) a_glPixelStorei(unpack[i], saved[i]);
     if (es3 && bindBuffer) bindBuffer(0x88EC, (unsigned)pbo);
     return true;
+}
+
+/* ANGLE/Metal exposes no external texture target. Java apps sample their SurfaceTexture frames as 2D textures. */
+bool tl_egl_update_external_texture(unsigned texture, const void *pixels, int width, int height, bool allocate)
+{
+    if (!E.ready || !texture || !a_eglGetCurrentContext()) return false;
+    void (*bindTexture)(unsigned, unsigned) = a_eglGetProcAddress("glBindTexture");
+    if (!bindTexture) return false;
+    int original = 0;
+    const unsigned target = 0x0DE1 /* GL_TEXTURE_2D */;
+    a_glGetIntegerv(0x8069 /* GL_TEXTURE_BINDING_2D */, &original);
+    if ((unsigned)original != texture) bindTexture(target, texture);
+    bool ok = tl_egl_upload_rgba(target, 0, 0, 0, pixels, width, height, allocate);
+    if ((unsigned)original != texture) bindTexture(target, (unsigned)original);
+    return ok;
 }
 
 /* The current frame of a surface, read back (bottom-up RGBA, in a buffer of this thread's). */

@@ -11,7 +11,8 @@ public final class MediaAssetNative {
     public static native byte[] config(long asset, int index);
     public static native long reader(long asset, int index, long startUs);
     public static native void closeReader(long reader);
-    public static native byte[] next(long reader, long[] info);
+    /** Returns sample size, 0 at end, or the negated required capacity. */
+    public static native int next(long reader, long[] info, byte[] data);
     /** Advances an index reader to a sync sample without copying its compressed data. */
     public static native long nextSyncTime(long reader);
     public static native byte[] thumbnail(long asset, long timeUs, int width, int height, int option);

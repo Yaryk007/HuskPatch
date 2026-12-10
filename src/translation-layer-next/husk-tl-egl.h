@@ -36,6 +36,7 @@ bool tl_egl_init(const char *egl_path, const char *gles_path, const char *frame_
 bool tl_egl_read_rgba(void *pixels, int width, int height);
 bool tl_egl_read_rgba_ordered(void *pixels, int width, int height, bool top_first);
 bool tl_egl_update_external_texture(unsigned texture, const void *pixels, int width, int height, bool allocate);
+bool tl_egl_upload_rgba(unsigned target, int level, int x, int y, const void *pixels, int width, int height, bool replace);
 void *tl_egl_resolve(const char *name);
 
 unsigned long tl_egl_frames_presented(void);

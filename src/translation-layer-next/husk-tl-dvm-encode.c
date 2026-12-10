@@ -23,7 +23,9 @@ typedef struct {
     int width, height, fps, rate, channels;
     uint8_t *rgba;
     bool audio_started;
-    int64_t pcm_pts, audio_packets, video_frames;
+    int64_t pcm_pts, audio_packets, video_frames, video_completed;
+    uint8_t pending_pcm[1024 * 2 * sizeof(int16_t)];
+    UInt32 pending_frames;
     UInt32 aac_max;
     CFDataRef csd[2];
     OSStatus error;
@@ -44,10 +46,11 @@ static void append(encoder *e, packet *p)
 
 static void encoded_video(void *context, void *source, OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sample)
 {
-    (void)source; (void)flags;
+    (void)source;
     encoder *e = context;
     pthread_mutex_lock(&e->lock);
     if (status) e->error = status;
+    else if (flags & kVTEncodeInfo_FrameDropped) e->error = -1;
     if (!status && sample && CMSampleBufferDataIsReady(sample)) {
         CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription(sample);
         for (size_t i = 0; i < 2 && !e->csd[i]; i++) {
@@ -84,6 +87,7 @@ static void encoded_video(void *context, void *source, OSStatus status, VTEncode
                 CFDictionaryRef attachment = attachments && CFArrayGetCount(attachments) ? CFArrayGetValueAtIndex(attachments, 0) : NULL;
                 p->flags = attachment && CFDictionaryContainsKey(attachment, kCMSampleAttachmentKey_NotSync) ? 0 : 1;
                 append(e, p);
+                e->video_completed++;
                 p = NULL;
             }
         }
@@ -228,7 +232,12 @@ NAT(E_glFrame)
     e->video_frames++;
     OSStatus status = VTCompressionSessionEncodeFrame(e->video, pixel, time, CMTimeMake(1, e->fps), NULL, NULL, NULL);
     CVPixelBufferRelease(pixel);
-    if (!status) status = VTCompressionSessionCompleteFrames(e->video, time);
+    pthread_mutex_lock(&e->lock);
+    // The first packet exposes AVC configuration. Later frames can overlap
+    // render work with encoding, while keeping the encoder queue bounded.
+    bool drain = e->video_completed == 0 || e->video_frames - e->video_completed >= 4;
+    pthread_mutex_unlock(&e->lock);
+    if (!status && drain) status = VTCompressionSessionCompleteFrames(e->video, time);
     pthread_mutex_lock(&e->lock);
     ret->z = !status && !e->error;
     if (status || e->error) {
@@ -271,7 +280,11 @@ static bool encode_audio(encoder *e, pcm_input *input)
         AudioStreamPacketDescription desc = {0};
         UInt32 count = 1;
         OSStatus result = AudioConverterFillComplexBuffer(e->audio, feed_pcm, input, &count, &out, &desc);
-        if (result != noErr && result != PCM_PENDING) { free(p); return false; }
+        if (result != noErr && result != PCM_PENDING) {
+            tl_log_line("media: AAC conversion failed (%d)", (int)result);
+            free(p);
+            return false;
+        }
         UInt32 size = desc.mDataByteSize;
         if (!size && result == noErr && count == 1) size = out.mBuffers[0].mDataByteSize;
         if (count == 1 && size && size <= e->aac_max) {
@@ -287,6 +300,14 @@ static bool encode_audio(encoder *e, pcm_input *input)
     }
 }
 
+static bool encode_pcm_block(encoder *e)
+{
+    pcm_input input = { e->pending_pcm, 1024, (UInt32)e->channels, false };
+    bool ok = encode_audio(e, &input);
+    e->pending_frames = 0;
+    return ok && input.remaining == 0;
+}
+
 NAT(E_pcm)
 {
     (void)self;
@@ -296,8 +317,18 @@ NAT(E_pcm)
     UInt32 frame_bytes = (UInt32)e->channels * 2;
     if (!bytes || !frame_bytes || bytes->arr.len % frame_bytes) return true;
     if (!e->audio_started) { e->audio_started = true; e->pcm_pts = a[2].j; }
-    pcm_input input = { bytes->arr.data, bytes->arr.len / frame_bytes, (UInt32)e->channels, false };
-    ret->z = encode_audio(e, &input);
+    const uint8_t *src = bytes->arr.data;
+    for (UInt32 remaining = bytes->arr.len / frame_bytes; remaining > 0;) {
+        UInt32 frames = 1024 - e->pending_frames;
+        if (frames > remaining) frames = remaining;
+        size_t size = (size_t)frames * frame_bytes;
+        memcpy(e->pending_pcm + (size_t)e->pending_frames * frame_bytes, src, size);
+        e->pending_frames += frames;
+        remaining -= frames;
+        src += size;
+        if (e->pending_frames == 1024 && !encode_pcm_block(e)) return true;
+    }
+    ret->z = true;
     return true;
 }
 
@@ -312,6 +343,11 @@ NAT(E_finish)
         ret->z = !status && !e->error;
         pthread_mutex_unlock(&e->lock);
     } else {
+        if (e->pending_frames) {
+            size_t frame_bytes = (size_t)e->channels * 2;
+            memset(e->pending_pcm + e->pending_frames * frame_bytes, 0, (1024 - e->pending_frames) * frame_bytes);
+            if (!encode_pcm_block(e)) return true;
+        }
         pcm_input input = { NULL, 0, (UInt32)e->channels, true };
         ret->z = !e->audio_started || encode_audio(e, &input);
     }

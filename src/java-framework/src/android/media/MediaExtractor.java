@@ -84,7 +84,7 @@ public final class MediaExtractor {
     private Cursor current() {
         Cursor result = null;
         for (Cursor cursor : cursors) {
-            if (cursor.selected && cursor.sample != null && (result == null || cursor.dts() < result.dts())) result = cursor;
+            if (cursor.selected && cursor.sampleSize > 0 && (result == null || cursor.dts() < result.dts())) result = cursor;
         }
         return result;
     }
@@ -97,18 +97,18 @@ public final class MediaExtractor {
     }
     public long getSampleTime() { Cursor c = current(); return c == null ? -1 : c.pts(); }
     public int getSampleTrackIndex() { Cursor c = current(); return c == null ? -1 : c.index; }
-    public long getSampleSize() { Cursor c = current(); return c == null ? -1 : c.sample.length; }
+    public long getSampleSize() { Cursor c = current(); return c == null ? -1 : c.sampleSize; }
     public int getSampleFlags() { Cursor c = current(); return c == null ? -1 : (int)c.info[2]; }
     public int readSampleData(ByteBuffer data, int offset) {
         Cursor cursor = current();
         if (cursor == null) return -1;
-        if (offset < 0 || offset > data.capacity() - cursor.sample.length) throw new IllegalArgumentException("Sample exceeds buffer");
+        if (offset < 0 || offset > data.capacity() - cursor.sampleSize) throw new IllegalArgumentException("Sample exceeds buffer");
         data.clear();
         data.position(offset);
-        data.put(cursor.sample);
+        data.put(cursor.sample, 0, cursor.sampleSize);
         data.limit(data.position());
         data.position(offset);
-        return cursor.sample.length;
+        return cursor.sampleSize;
     }
     public void release() {
         for (Cursor cursor : cursors) cursor.close();
@@ -140,7 +140,8 @@ public final class MediaExtractor {
         long[] syncTimes = new long[0];
         int syncCount;
         boolean syncComplete;
-        byte[] sample;
+        byte[] packet = new byte[0], sample;
+        int sampleSize;
         boolean selected;
         Cursor(int index) {
             this.index = index;
@@ -189,7 +190,8 @@ public final class MediaExtractor {
         }
         void closeReader() {
             if (reader != 0) MediaAssetNative.closeReader(reader);
-            reader = 0; sample = null;
+            reader = 0;
+            sampleSize = 0;
         }
         void close() {
             closeReader();
@@ -208,7 +210,7 @@ public final class MediaExtractor {
             }
             if (pts == 0) {
                 open(0);
-                while (sample != null && (info[2] & SAMPLE_FLAG_SYNC) == 0) next();
+                while (sampleSize > 0 && (info[2] & SAMPLE_FLAG_SYNC) == 0) next();
                 return;
             }
 
@@ -234,7 +236,7 @@ public final class MediaExtractor {
                 target = pts;
             }
             open(target);
-            while (sample != null && ((info[2] & SAMPLE_FLAG_SYNC) == 0 || pts() < target)) next();
+            while (sampleSize > 0 && ((info[2] & SAMPLE_FLAG_SYNC) == 0 || pts() < target)) next();
         }
 
         // Keep a separate cursor at the end of the index. Scrubbing backwards and
@@ -262,8 +264,19 @@ public final class MediaExtractor {
             }
         }
         void next() {
-            sample = reader == 0 ? null : MediaAssetNative.next(reader, info);
-            if (sample != null && lengthSize > 0) sample = annexB(sample, lengthSize);
+            sampleSize = reader == 0 ? 0 : MediaAssetNative.next(reader, info, packet);
+            if (sampleSize < 0) {
+                int grown = (int)Math.min(Integer.MAX_VALUE, Math.max(4096, 2L * packet.length));
+                packet = new byte[Math.max(grown, -sampleSize)];
+                sampleSize = MediaAssetNative.next(reader, info, packet);
+            }
+            if (sampleSize <= 0) return;
+            sample = packet;
+            if (lengthSize > 0) {
+                sample = annexB(packet, sampleSize, lengthSize);
+                if (sample == null) sampleSize = 0;
+                else if (sample != packet) sampleSize = sample.length;
+            }
         }
         long pts() { return info[0]; }
         long dts() { return info[1] == Long.MIN_VALUE ? info[0] : info[1]; }
@@ -279,24 +292,24 @@ public final class MediaExtractor {
         }
         return true;
     }
-    private static byte[] annexB(byte[] sample, int lengthSize) {
+    private static byte[] annexB(byte[] sample, int length, int lengthSize) {
         if (lengthSize == START.length) {
-            for (int offset = 0; offset < sample.length;) {
-                if (sample.length - offset < START.length) return null;
+            for (int offset = 0; offset < length;) {
+                if (length - offset < START.length) return null;
                 int size = (sample[offset] & 255) << 24 | (sample[offset + 1] & 255) << 16 |
                            (sample[offset + 2] & 255) << 8 | (sample[offset + 3] & 255);
-                if (size <= 0 || size > sample.length - offset - START.length) return null;
+                if (size <= 0 || size > length - offset - START.length) return null;
                 System.arraycopy(START, 0, sample, offset, START.length);
                 offset += START.length + size;
             }
             return sample;
         }
-        ByteArrayOutputStream out = new ByteArrayOutputStream(sample.length);
-        for (int offset = 0; offset < sample.length;) {
-            if (sample.length - offset < lengthSize) return null;
+        ByteArrayOutputStream out = new ByteArrayOutputStream(length);
+        for (int offset = 0; offset < length;) {
+            if (length - offset < lengthSize) return null;
             int size = 0;
             for (int b = 0; b < lengthSize; b++) size = size << 8 | sample[offset++] & 255;
-            if (size <= 0 || size > sample.length - offset) return null;
+            if (size <= 0 || size > length - offset) return null;
             out.write(START, 0, START.length);
             out.write(sample, offset, size);
             offset += size;

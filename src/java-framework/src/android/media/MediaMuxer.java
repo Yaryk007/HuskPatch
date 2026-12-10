@@ -203,6 +203,7 @@ public final class MediaMuxer {
             height = f.getInteger(MediaFormat.KEY_HEIGHT, 0);
             rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE, 0);
             channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 0);
+            if (!video && (rate <= 0 || channels <= 0)) throw new IllegalArgumentException("Invalid MP4 audio format");
             fps = f.containsKey(MediaFormat.KEY_FRAME_RATE) && f.getValueTypeForKey(MediaFormat.KEY_FRAME_RATE) == MediaFormat.TYPE_FLOAT
                 ? Math.round(f.getFloat(MediaFormat.KEY_FRAME_RATE)) : f.getInteger(MediaFormat.KEY_FRAME_RATE, 30);
             byte[] csd = bytes(f.getByteBuffer("csd-0"));
@@ -246,6 +247,11 @@ public final class MediaMuxer {
             return TIMESCALE / Math.max(1, fps);
         }
         long duration() { int last = samples.size() - 1; return samples.get(last).pts - samples.get(0).pts + step(last); }
+        int mediaTimescale() { return video ? TIMESCALE : rate; }
+        long mediaTime(long us) {
+            if (video) return us;
+            return (us / TIMESCALE) * rate + ((us % TIMESCALE) * rate + TIMESCALE / 2) / TIMESCALE;
+        }
         byte[] movieTrack(int id, int rotation, long delay) throws IOException {
             return box("trak", d -> {
                 d.write(box("tkhd", x -> {
@@ -260,7 +266,8 @@ public final class MediaMuxer {
                 }))));
                 d.write(box("mdia", x -> {
                     x.write(box("mdhd", y -> {
-                        y.writeInt(0x01000000); y.writeLong(0); y.writeLong(0); y.writeInt(TIMESCALE); y.writeLong(duration());
+                        y.writeInt(0x01000000); y.writeLong(0); y.writeLong(0);
+                        y.writeInt(mediaTimescale()); y.writeLong(mediaTime(duration()));
                         y.writeShort(0x55c4); y.writeShort(0);
                     }));
                     x.write(box("hdlr", y -> {
@@ -282,8 +289,10 @@ public final class MediaMuxer {
                 d.write(box("stts", x -> {
                     x.writeInt(0);
                     ArrayList<int[]> runs = new ArrayList<>();
+                    long firstPts = samples.get(0).pts;
                     for (int i = 0; i < samples.size(); i++) {
-                        int delta = (int)step(i);
+                        long relative = samples.get(i).pts - firstPts;
+                        int delta = (int)(mediaTime(relative + step(i)) - mediaTime(relative));
                         if (runs.isEmpty() || runs.get(runs.size() - 1)[1] != delta) runs.add(new int[] { 1, delta });
                         else runs.get(runs.size() - 1)[0]++;
                     }
