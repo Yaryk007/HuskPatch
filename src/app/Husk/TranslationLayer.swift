@@ -165,7 +165,8 @@ struct TLApp: Identifiable {
 
     /// Whether its manifest files it as a game (android:appCategory="game" or isGame): read for Flutter apps, which are apps
     /// unless they say otherwise.
-    var isGameCategory: Bool { apks.first.map { husk_apk_is_game($0) != 0 } ?? false }
+    var isGameCategory = false
+    var androidRequirement: AndroidRequirement? { packageName.flatMap(AndroidRequirement.init(rawValue:)) }
 }
 
 // MARK: - Store
@@ -349,12 +350,15 @@ final class TranslationLayerStore: ObservableObject {
         let played = (try? String(contentsOf: dir.appendingPathComponent("last-played.txt"), encoding: .utf8))
             .flatMap { TimeInterval($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             .map { Date(timeIntervalSince1970: $0) }
+        let package = (try? String(contentsOf: dir.appendingPathComponent("package.txt"), encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let needsCategory = report?.nativeEngine == .flutter || report?.engine == "Flutter" || report?.webKind != nil
         return TLApp(id: dir.lastPathComponent,
                      label: label.isEmpty ? (first as NSString).lastPathComponent : label,
                      iconPath: fm.fileExists(atPath: icon) ? icon : nil,
                      apks: apks, report: report, lastPlayed: played,
-                     packageName: (try? String(contentsOf: dir.appendingPathComponent("package.txt"), encoding: .utf8))?
-                        .trimmingCharacters(in: .whitespacesAndNewlines))
+                     packageName: package ?? AndroidInstall.packageID(URL(fileURLWithPath: first)),
+                     isGameCategory: needsCategory && husk_apk_is_game(first) != 0)
     }
 
     /// Copy, name, scan. Returns what went wrong, if anything did.
@@ -420,8 +424,8 @@ final class TranslationLayerStore: ObservableObject {
     nonisolated static let iconVersion = 3
 
     nonisolated private static func describe(_ apks: [String], into dir: URL, label wantLabel: Bool = true) {
-        // Use the same manifest-based order as launch: a large asset pack is not the base APK.
-        for apk in orderedAPKs(apks) {
+        // Both import and library reload have already sorted the base ahead of splits.
+        for apk in apks {
             guard let manifest = entry(apk, "AndroidManifest.xml", limit: 8 << 20),
                   let arsc = entry(apk, "resources.arsc", limit: 64 << 20) else { continue }
             let info = ApkMetadata.read(manifest: manifest, resources: arsc)
@@ -505,12 +509,14 @@ final class TranslationLayerStore: ObservableObject {
     nonisolated static func entry(_ apk: String, _ name: String, limit: Int) -> Data? {
         var length = 0
         guard let bytes = husk_tl_read_entry(apk, name, limit, &length) else { return nil }
-        defer { husk_tl_free(bytes) }
-        return Data(bytes: bytes, count: length)
+        return Data(bytesNoCopy: bytes, count: length, deallocator: .custom { pointer, _ in
+            husk_tl_free(pointer)
+        })
     }
 
     nonisolated private static func orderedAPKs(_ paths: [String]) -> [String] {
-        BundleUnpacker.orderedAPKs(paths) { entry($0, "AndroidManifest.xml", limit: 8 << 20) }
+        guard paths.count > 1 else { return paths }
+        return BundleUnpacker.orderedAPKs(paths) { entry($0, "AndroidManifest.xml", limit: 8 << 20) }
     }
 
     nonisolated static func scan(_ paths: [String]) -> String {

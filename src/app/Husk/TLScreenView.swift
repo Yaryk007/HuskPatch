@@ -18,6 +18,7 @@ import UIKit
 /// memory the producer has promised not to touch until it is released.
 final class TLScreenUIView: UIView {
     private let content = CALayer()
+    private let colorSpace = CGColorSpaceCreateDeviceRGB()
     private var link: CADisplayLink?
     private var lastGeneration: UInt64 = 0
 
@@ -122,7 +123,6 @@ final class TLScreenUIView: UIView {
             husk_tl_frame_release(token)
             return
         }
-        lastGeneration = generation
 
         let bytesPerRow = Int(stride) * 4
         // The provider owns the pin. The slot goes back to the producer when
@@ -143,12 +143,13 @@ final class TLScreenUIView: UIView {
                                           | CGBitmapInfo.byteOrder32Big.rawValue)
         guard let image = CGImage(width: Int(w), height: Int(h), bitsPerComponent: 8,
                                   bitsPerPixel: 32, bytesPerRow: bytesPerRow,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: bitmap,
+                                  space: colorSpace, bitmapInfo: bitmap,
                                   provider: provider, decode: nil, shouldInterpolate: false,
                                   intent: .defaultIntent) else { return }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        lastGeneration = generation
         content.contents = image
         CATransaction.commit()
         shown += 1

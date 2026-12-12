@@ -118,7 +118,7 @@ struct ContentView: View {
 
             if started && runner.isRunning {
                 GuestScreenView(showLogs: $showLogs,
-                                chromeHidden: false,
+                                chromeHidden: !showGuestScreen,
                                 onBack: { showGuestScreen = false })
                     .opacity(showGuestScreen ? 1 : 0)
                     .allowsHitTesting(showGuestScreen)
@@ -208,18 +208,42 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { !incoming.waiting.isEmpty },
                                     set: { if !$0 { incoming.discard() } })) {
             IncomingChooser()
-                .huskDetents([.medium], dragIndicator: true)
+                .huskDetents([.medium, .large], dragIndicator: true)
+        }
+        .sheet(item: $incoming.candidate) { app in
+            VStack(alignment: .leading, spacing: 16) {
+                Text(app.label).font(.title.bold())
+                Text(app.androidRequirement?.reason ?? "Use the full Android system for this app.")
+                Text("Android keeps its own copy and app data.").foregroundStyle(.secondary)
+                Button("Install in Android") {
+                    incoming.candidate = nil
+                    incoming.queueAndroid(app.apks.map { URL(fileURLWithPath: $0) })
+                }.buttonStyle(.borderedProminent)
+                Button("Cancel", role: .cancel) { incoming.candidate = nil }
+            }
+            .padding(24)
+            .huskDetents([.medium, .large], dragIndicator: true)
+        }
+        .sheet(isPresented: $incoming.showAndroidSetup) {
+            NavigationStack {
+                AndroidSystemPage()
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { incoming.showAndroidSetup = false }
+                        }
+                    }
+            }
         }
         // APKs meant for Android wait until it can take them.
         .onChange(of: host.isReady) { ready in
             incoming.installForAndroidIfReady()
             // An app asked for while Android was off: open it now.
-            if ready, let pkg = router.pendingAndroidLaunch {
-                router.pendingAndroidLaunch = nil
-                host.launch(pkg) { showGuestScreen = true }
-            }
+            if ready { launchPendingApp() }
         }
-        .onChange(of: host.busy) { _ in incoming.installForAndroidIfReady() }
+        .onChange(of: host.busy) { _ in
+            incoming.installForAndroidIfReady()
+            launchPendingApp()
+        }
         .sheet(isPresented: $jit.showSetup) { JITSetupFlow() }
         // The built-in helper attaches while Husk stays in the foreground, so
         // there is no relaunch to trigger the region claim below; this is it.
@@ -241,8 +265,18 @@ struct ContentView: View {
             massTest.resume(crash: crash)
             if crash.pending == nil, !massTest.active { router.resumeSwitch() }
             if crash.pending == nil, WhatsNew.due { showWhatsNew = true }
-            router.openGuest = { showGuestScreen = true }
-            router.startAndroid = { confirmAndroid = true }
+            router.openGuest = {
+                incoming.showAndroidSetup = false
+                showGuestScreen = true
+            }
+            router.startAndroid = {
+                incoming.showAndroidSetup = false
+                confirmAndroid = true
+            }
+            if !incoming.forAndroid.isEmpty && !router.androidStarted {
+                incoming.showAndroidSetup = true
+            }
+            incoming.installForAndroidIfReady()
             evaluate()
         }
         // The two-parameter onChange is iOS 17; this single-parameter form is
@@ -272,6 +306,12 @@ struct ContentView: View {
     /// Every package Husk holds, from both sides: what the picture index is read for.
     private var showcasePackages: Set<String> {
         Set(tlStore.apps.compactMap(\.packageName) + host.packages.map(\.name))
+    }
+
+    private func launchPendingApp() {
+        guard host.isReady, host.busy == nil, let package = router.pendingAndroidLaunch else { return }
+        router.pendingAndroidLaunch = nil
+        host.launch(package) { router.openGuest() }
     }
 
     private func evaluate() {
@@ -436,7 +476,7 @@ struct GuestScreenView: View {
             // and putting it over the GL layer on the chance that GL might not
             // work is how the guest ends up hidden behind a view that has
             // nothing to show.
-            if runner.displayKind == .software {
+            if runner.displayKind == .software && !chromeHidden {
                 HuskDisplay().ignoresSafeArea()
             }
 

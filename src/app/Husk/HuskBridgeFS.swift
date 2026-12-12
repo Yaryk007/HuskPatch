@@ -523,11 +523,23 @@ final class GuestBridge {
         try writeAll(fd, Data(command.utf8))
 
         var sent = 0
-        while sent < size {
-            guard let chunk = try handle.read(upToCount: 256 * 1024), !chunk.isEmpty else { break }
-            try writeAll(fd, chunk)
-            sent += chunk.count
-            progress(Double(sent) / Double(size))
+        var lastPercent = -1
+        do {
+            while sent < size {
+                let count = min(size - sent, 256 * 1024)
+                guard let chunk = try handle.read(upToCount: count), !chunk.isEmpty else { break }
+                try writeAll(fd, chunk)
+                sent += chunk.count
+                let fraction = Double(sent) / Double(size)
+                let percent = Int(fraction * 100)
+                if percent != lastPercent {
+                    lastPercent = percent
+                    progress(fraction)
+                }
+            }
+        } catch {
+            dropControl("transfer interrupted")
+            throw error
         }
         if sent != size {
             dropControl("sent \(sent) of \(size) bytes; the stream is out of step")
@@ -1162,13 +1174,13 @@ final class AndroidHost: ObservableObject {
         } }
         guard !safe.isEmpty else { return }
 
-        let script = "for p in " + safe.joined(separator: " ") + "; do "
-                   + "echo \"#P $p\"; "
-                   + "dumpsys package \"$p\" 2>/dev/null | grep -E "
-                   + "\"versionName=|primaryCpuAbi=|categoryHint=|appCategory=\" | head -8; "
-                   + "echo \"#K\"; "
-                   + "pm path \"$p\" 2>/dev/null | sed 's/^package://' | "
-                   + "while read a; do stat -c %s \"$a\" 2>/dev/null; done; done"
+        let script = """
+        for p in \(safe.joined(separator: " ")); do echo "#P $p"
+          dumpsys package "$p" 2>/dev/null | grep -E "versionName=|primaryCpuAbi=|categoryHint=|appCategory=" | head -8
+          echo "#K"
+          pm path "$p" 2>/dev/null | sed 's/^package://' | while read a; do stat -c %s "$a" 2>/dev/null; done
+        done
+        """.replacingOccurrences(of: "\n", with: "; ")
 
         guard let text = try? GuestBridge.shared.shell(script, timeout: 180) else {
             HuskLog.log("bridge", "could not read app details")
@@ -1494,9 +1506,10 @@ final class AndroidHost: ObservableObject {
                     }
                     // Without this the file exists and no app can see it: the
                     // media database is what Android's file pickers read.
+                    let mediaURL = URL(fileURLWithPath: remote).absoluteString
                     _ = try? GuestBridge.shared.shell(
                         "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE "
-                      + "-d file://\(remote)", timeout: 60)
+                      + "-d \(Self.quote(mediaURL))", timeout: 60)
                     HuskLog.log("bridge", "sent \(name) to Download")
                     sent += 1
                 } catch {
@@ -1582,16 +1595,8 @@ final class AndroidHost: ObservableObject {
     /// Copy an APK into the guest and install it.
     func install(_ apk: URL) { install([apk]) }
 
-    /// Install one APK, or a split set as a single app.
-    ///
-    /// Split APKs are why this takes a list. A modern game ships as a base APK
-    /// plus per-ABI and per-density config APKs, and the native libraries live
-    /// in the config piece -- so installing the base alone fails with
-    /// "Failed to extract native libraries", which reads like a corrupt download
-    /// and is actually a missing sibling. `pm install-multiple` is the only way
-    /// to hand them over as one app; installing them one at a time does not
-    /// work, because each is incomplete by itself.
-    func install(_ apks: [URL]) {
+    /// Android's shell accepts base and split paths in the same install session.
+    func install(_ apks: [URL], completion: @escaping @MainActor (Bool) -> Void = { _ in }) {
         guard let first = apks.first else { return }
         let name = apks.count == 1 ? first.lastPathComponent
                                    : "\(apks.count) APKs (\(first.lastPathComponent))"
@@ -1599,8 +1604,8 @@ final class AndroidHost: ObservableObject {
         Task.detached { [weak self] in
             // /data/local/tmp is the one directory the shell user owns outright,
             // and the one pm will read an APK from.
-            let remotes = (0..<apks.count).map { "/data/local/tmp/husk-install-\($0).apk" }
-            let remote = remotes[0]
+            let prefix = "/data/local/tmp/husk-install-" + UUID().uuidString
+            let remotes = apks.indices.map { "\(prefix)-\($0).apk" }
             do {
                 // A file handed over by the document picker lives outside the
                 // sandbox and is unreadable until this is claimed.
@@ -1633,6 +1638,7 @@ final class AndroidHost: ObservableObject {
                     break
                 }
 
+                defer { _ = try? GuestBridge.shared.shell("rm -f " + remotes.joined(separator: " ")) }
                 var expected = 0
                 for (i, url) in apks.enumerated() {
                     let scopedOne = i == 0 ? false : url.startAccessingSecurityScopedResource()
@@ -1640,8 +1646,9 @@ final class AndroidHost: ObservableObject {
                     let label = apks.count == 1 ? name
                         : "\(url.lastPathComponent) (\(i + 1)/\(apks.count))"
                     try GuestBridge.shared.push(url, to: remotes[i]) { p in
+                        let percent = Int(p * 100)
                         Task { @MainActor in
-                            self?.busy = "Copying \(label) — \(Int(p * 100))%"
+                            self?.busy = "Copying \(label) — \(percent)%"
                         }
                     }
                     // Confirm the whole file landed before asking pm to parse it.
@@ -1666,14 +1673,9 @@ final class AndroidHost: ObservableObject {
                 // scales with the code in it. Ten minutes fits a small game and
                 // not a large one.
                 let installBudget: TimeInterval = expected > 50 << 20 ? 2400 : 600
-                // install-multiple for a split set, which has to be handed over
-                // as one transaction: the base APK alone carries no native code.
-                let command = apks.count == 1
-                    ? "pm install -r -t \(remote)"
-                    : "pm install-multiple -r -t \(remotes.joined(separator: " "))"
-                let out = try GuestBridge.shared.shell(command, timeout: installBudget)
-                for r in remotes { _ = try? GuestBridge.shared.shell("rm -f \(r)") }
-                let ok = out.contains("Success")
+                let command = "pm install -r -t " + remotes.joined(separator: " ")
+                let (out, status) = try GuestBridge.shared.run(command, timeout: installBudget)
+                let ok = status == 0 && out.contains("Success")
                 HuskLog.log("bridge", "install \(name): "
                           + out.trimmingCharacters(in: .whitespacesAndNewlines))
                 if !ok, out.contains("native libraries") {
@@ -1704,6 +1706,7 @@ final class AndroidHost: ObservableObject {
                             HuskLog.log("bridge", "\(name) installed; not saving, "
                                       + "automatic saves are off")
                             self?.busy = nil
+                            completion(true)
                             self?.say("APK installed",
                                       "Save Android to keep it past this session.")
                             return
@@ -1718,6 +1721,7 @@ final class AndroidHost: ObservableObject {
                         self?.busy = "Saving Android — the screen will freeze briefly"
                         QemuRunner.shared.saveState(reason: "installed \(name)") { saved in
                             self?.busy = nil
+                            completion(true)
                             if saved {
                                 self?.say("APK installed", "Ready to launch.")
                             } else {
@@ -1732,6 +1736,7 @@ final class AndroidHost: ObservableObject {
                 } else {
                     await MainActor.run {
                         self?.busy = nil
+                        completion(false)
                         self?.say("Install failed",
                                   String(out.prefix(120)).trimmingCharacters(
                                       in: .whitespacesAndNewlines),
@@ -1740,9 +1745,11 @@ final class AndroidHost: ObservableObject {
                 }
             } catch {
                 HuskLog.log("bridge", "install failed: \(error.localizedDescription)")
-                await MainActor.run { self?.busy = "Install failed: \(error.localizedDescription)" }
-                Task { try? await Task.sleep(nanoseconds: 5_000_000_000)
-                       await MainActor.run { self?.busy = nil } }
+                await MainActor.run {
+                    self?.busy = nil
+                    completion(false)
+                    self?.say("Install failed", error.localizedDescription, good: false)
+                }
             }
         }
     }

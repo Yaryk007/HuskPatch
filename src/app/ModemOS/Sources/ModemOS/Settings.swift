@@ -256,7 +256,7 @@ final class OSSettings: ObservableObject {
         setupDone = d.bool(forKey: "setupDone")
         language = OSLanguage(rawValue: d.string(forKey: "language") ?? "") ?? Self.systemLanguage
         theme = ThemeMode(rawValue: d.string(forKey: "theme") ?? "") ?? .dark
-        wallpaper = value("wallpaper", 0)
+        wallpaper = value("wallpaper", 8)
         navMode = NavMode(rawValue: d.string(forKey: "navMode") ?? "") ?? .gestures
         animStyle = AnimStyle(rawValue: d.string(forKey: "animStyle") ?? "") ?? .oneUI
         animSpeed = value("animSpeed", 1.0)
@@ -335,7 +335,7 @@ final class OSSettings: ObservableObject {
     func resetAll() {
         language = Self.systemLanguage
         theme = .dark
-        wallpaper = 0
+        wallpaper = 8
         navMode = .gestures
         resetMotion()
         recentsLayout = .carousel

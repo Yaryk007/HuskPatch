@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import SwiftUI
+import ModemOS
 import UniformTypeIdentifiers
 
 /// What Husk asks on a first install, and remembers.
@@ -239,10 +240,13 @@ struct OnboardingView: View {
     private var welcome: some View {
         VStack(spacing: 18) {
             Spacer()
-            HuskMark(size: 110)
-            Text("Welcome to Husk")
-                .font(.system(size: 34, weight: .bold))
-            Text("Android and PS4 games, on your iPhone.")
+            RidgePrint().frame(minHeight: 80, idealHeight: 190, maxHeight: 240)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 22)
+            Text("HuskPatch")
+                .font(.system(size: 46, weight: .black).italic())
+                .tracking(-2)
+            Text("Android apps and games on your iPhone.")
                 .font(.title3).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             Text("A few quick choices first. Everything here can be changed later in Settings.")

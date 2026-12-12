@@ -13,18 +13,16 @@ enum WhatsNew {
     }
 
     /// The version whose notes these are. A build of the same version shows nothing again.
-    static let version = "3.4"
+    static let version = "4.2"
     static let items: [Item] = [
-        Item(symbol: "shippingbox.fill", title: "More Android apps",
-             detail: "Microsoft Word, Slack, Gmail, Teams, Deezer, Flipboard and Picsart get past the crashes that stopped them. React Native's new architecture and Qt 6 start, and libGDX and other OpenGL apps draw again."),
-        Item(symbol: "paintbrush.fill", title: "Looks better",
-             detail: "Rounded buttons are proper pills, and toolbars, window backgrounds and more color formats behave as they do on a phone."),
-        Item(symbol: "memorychip", title: "Less \"out of memory\"",
-             detail: "Fewer thread and address space crashes on sideloaded installs, and Unity games keep their frame rate up. Settings > Performance shows whether Increased Memory Limit and Extended Address Space are on."),
-        Item(symbol: "globe", title: "Japanese",
-             detail: "Husk is now in Japanese too, thanks to Yuki-1018."),
-        Item(symbol: "wrench.and.screwdriver.fill", title: "Fixes",
-             detail: "Importing a .p12, or launching with one saved, no longer crashes on iOS 27. Remove and Uninstall open next to their buttons on iPad, and Winlator's Settings no longer crashes."),
+        Item(symbol: "mountain.2.fill", title: "A new home screen",
+             detail: "Search by app or package name, reopen your last app and reach Android setup from the top bar. ModemOS also has a new Ridgeline wallpaper."),
+        Item(symbol: "apps.iphone", title: "Full Android for demanding apps",
+             detail: "HuskPatch recommends full Android for Termux, Winlator and Nova Editor. You can also install an existing library app there from its page. Compatibility is experimental."),
+        Item(symbol: "square.and.arrow.down", title: "An install queue that survives restarts",
+             detail: "Android installs split APKs together and keeps separate apps in order. Retry a failed transfer from the Android screen."),
+        Item(symbol: "display", title: "Less work per frame",
+             detail: "Android reuses display textures. The translation layer can prepare the next screen while the GPU uploads the previous frame."),
     ]
 
     private static let seenKey = "husk.whatsNew.seen"
@@ -48,7 +46,7 @@ struct WhatsNewSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("What's New in Husk \(WhatsNew.version)").font(.largeTitle.weight(.bold))
+                        Text("What's New in HuskPatch \(WhatsNew.version)").font(.largeTitle.weight(.bold))
                     }
                     .padding(.top, 36)
                     ForEach(WhatsNew.items) { item in

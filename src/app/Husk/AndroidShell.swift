@@ -234,6 +234,10 @@ final class AndroidShellState: ObservableObject {
     /// Whether an app on the translation layer can be opened now: JIT is on, and no other app's engine is loaded. When
     /// another one is (or this one closed itself), HuskPatch offers to restart into it instead.
     func canRun(_ g: TLApp) -> Bool {
+        if g.androidRequirement != nil {
+            IncomingFiles.shared.useAndroid(for: g)
+            return false
+        }
         if g.report?.webKind != nil { return true }
         guard Launcher.jitOn else {
             JITCoordinator.shared.enable()

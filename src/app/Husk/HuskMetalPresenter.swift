@@ -25,7 +25,7 @@ final class HuskMetalPresenter {
     nonisolated(unsafe) static let shared = HuskMetalPresenter()
 
     /// The layer to present into. Set once the view has one; read on QEMU's
-    /// thread, hence the lock around it and everything built from it.
+    /// thread, hence the lock around the layer reference.
     private var layer: CAMetalLayer?
     private var device: MTLDevice?
     private var queue: MTLCommandQueue?
@@ -139,11 +139,13 @@ final class HuskMetalPresenter {
 
     /// Called from QEMU's thread, once per guest frame.
     func present(texture: MTLTexture, flip: Bool) {
+        // Only the QEMU thread renders. Snapshot the UI-owned state first so
+        // a drawable wait never blocks layout or rotation on the main thread.
         lock.lock()
-        defer { lock.unlock() }
-
-        guard let layer else { return }
-        guard prepare(for: texture, layer),
+        let target = layer
+        let rotated = self.rotated
+        lock.unlock()
+        guard let layer = target, prepare(for: texture, layer),
               let queue, let pipeline, let sampler else { return }
 
         // nextDrawable returns nil when the pool is exhausted -- a dropped
@@ -164,8 +166,8 @@ final class HuskMetalPresenter {
         // the scale, and the other is inset.
         let effW = Float(rotated ? texture.height : texture.width)
         let effH = Float(rotated ? texture.width  : texture.height)
-        let layerW = Float(layer.drawableSize.width)
-        let layerH = Float(layer.drawableSize.height)
+        let layerW = Float(drawable.texture.width)
+        let layerH = Float(drawable.texture.height)
         var sx: Float = 1, sy: Float = 1
         if effW > 0, effH > 0, layerW > 0, layerH > 0 {
             let guestAspect = effW / effH

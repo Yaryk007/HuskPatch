@@ -186,7 +186,9 @@ struct GamePage: View {
                 PageHero(item: .game(app), subtitle: subtitle, facts: gameFacts) { primary }
                     .heroRow()
             } footer: {
-                if isGeodeLauncher {
+                if let requirement = app.androidRequirement {
+                    Text(requirement.reason)
+                } else if isGeodeLauncher {
                     Text("This is Geode's Android launcher. On Husk, Geode runs inside Geometry Dash instead: turn it on here "
                        + "(or in Geometry Dash's settings, under Mods), then start Geometry Dash and use Geode's button on its "
                        + "main menu to get mods. This APK supplies a library Geode needs, so keep it.")
@@ -305,7 +307,13 @@ struct GamePage: View {
         .id(jit.attachGeneration)
         .onAppear {
             // Kept until JIT is on: this page is rebuilt when it attaches (.id above), and plays then.
-            guard Router.shared.autoPlay == app.id, blockedBy == nil, Launcher.jitOn || JITLess.enabled else { return }
+            guard Router.shared.autoPlay == app.id else { return }
+            if app.androidRequirement != nil {
+                Router.shared.autoPlay = nil
+                IncomingFiles.shared.useAndroid(for: app)
+                return
+            }
+            guard blockedBy == nil, Launcher.jitOn || JITLess.enabled else { return }
             Router.shared.autoPlay = nil
             play()
         }
@@ -420,7 +428,14 @@ struct GamePage: View {
 
     @ViewBuilder
     private var primary: some View {
-        if isGeodeLauncher {
+        if app.androidRequirement != nil {
+            BigButton(title: "Use full Android", systemImage: "apps.iphone") {
+                IncomingFiles.shared.useAndroid(for: app)
+            }
+            if blockedBy == nil && Launcher.jitOn {
+                Button("Try translation layer") { play() }
+            }
+        } else if isGeodeLauncher {
             if let gd = geometryDash {
                 BigButton(title: TLAppSettings.load(gd.id).geode ? "Geode Is On for Geometry Dash" : "Turn On Geode for Geometry Dash",
                           systemImage: "puzzlepiece.extension.fill", prominent: !TLAppSettings.load(gd.id).geode) {
@@ -667,6 +682,7 @@ struct AndroidAppPage: View {
 
 /// The whole Android system, as an app of its own: get it, start it, open it, and its settings.
 struct AndroidSystemPage: View {
+    @ObservedObject private var installs = IncomingFiles.shared
     @ObservedObject private var guest = GuestImage.shared
     @ObservedObject private var runner = QemuRunner.shared
     @ObservedObject private var host = AndroidHost.shared
@@ -687,6 +703,19 @@ struct AndroidSystemPage: View {
                 .heroRow()
             } footer: {
                 if let note { Text(note) }
+            }
+
+            if let batch = installs.forAndroid.first {
+                Section(installs.installFailed ? "Install failed" : "Android install queue") {
+                    Text(batch.files.first?.lastPathComponent ?? "APK").lineLimit(2)
+                    if let busy = host.busy { Text(busy).foregroundStyle(.secondary) }
+                    if installs.installFailed {
+                        Button("Retry install") { installs.resumeInstall(discard: false) }
+                    }
+                    if !installs.installing {
+                        Button("Remove from queue", role: .destructive) { installs.resumeInstall(discard: true) }
+                    }
+                }
             }
 
             if host.isReady {

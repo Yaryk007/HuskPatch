@@ -37,6 +37,42 @@ enum SafeArea {
 
 // MARK: - Wallpapers
 
+/// Flat colour separations keep the launcher artwork crisp at any scale.
+public struct RidgePrint: View {
+    public init() {}
+
+    public var body: some View {
+        Canvas(opaque: true) { context, size in
+            let w = size.width, h = size.height
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(rgb(12, 43, 49)))
+            let sun = min(w * 0.34, h * 0.68)
+            let disc = CGRect(x: w * 0.77 - sun / 2, y: h * 0.39 - sun / 2, width: sun, height: sun)
+            context.fill(Path(ellipseIn: disc), with: .color(rgb(255, 165, 89)))
+            for line in 0..<7 {
+                let y = disc.midY + sun * CGFloat(line) / 16
+                let sliver = CGRect(x: disc.minX, y: y, width: sun, height: sun * CGFloat(line + 1) / 250)
+                context.fill(Path(sliver), with: .color(rgb(12, 43, 49)))
+            }
+            func ridge(_ points: [CGPoint], _ ink: Color) {
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: h))
+                for point in points { path.addLine(to: CGPoint(x: w * point.x, y: h * point.y)) }
+                path.addLine(to: CGPoint(x: w, y: h))
+                path.closeSubpath()
+                context.fill(path, with: .color(ink))
+            }
+            ridge([.init(x: 0, y: 0.7), .init(x: 0.34, y: 0.47), .init(x: 0.4, y: 0.51),
+                   .init(x: 0.63, y: 0.27), .init(x: 0.83, y: 0.59), .init(x: 1, y: 0.42)], rgb(65, 149, 137))
+            ridge([.init(x: 0, y: 0.46), .init(x: 0.15, y: 0.55), .init(x: 0.27, y: 0.5),
+                   .init(x: 0.6, y: 0.77), .init(x: 0.86, y: 0.51), .init(x: 1, y: 0.59)], rgb(22, 93, 95))
+            ridge([.init(x: 0, y: 0.78), .init(x: 0.19, y: 0.64), .init(x: 0.42, y: 0.83),
+                   .init(x: 0.65, y: 0.72), .init(x: 0.76, y: 0.76), .init(x: 1, y: 0.56)], rgb(9, 40, 45))
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
 /// A wallpaper: a vertical gradient with a couple of soft glows on top.
 struct WallpaperPreset: Identifiable {
     let id: Int
@@ -85,6 +121,7 @@ struct WallpaperPreset: Identifiable {
             stops: [rgb(210, 250, 240), rgb(150, 225, 215), rgb(90, 190, 200)],
             glows: [(rgb(255, 255, 255), .init(x: 0.75, y: 0.2), 0.5), (rgb(60, 160, 190), .init(x: 0.15, y: 0.85), 0.55)]
         ),
+        WallpaperPreset(id: 8, name: "Ridgeline", stops: [rgb(12, 43, 49), rgb(9, 40, 45)], glows: []),
     ]
 
     static func preset(_ index: Int) -> WallpaperPreset {
@@ -103,7 +140,11 @@ struct Wallpaper: View {
         GeometryReader { geo in
             let size = max(geo.size.width, geo.size.height)
             ZStack {
-                LinearGradient(colors: paper.stops, startPoint: .top, endPoint: .bottom)
+                if paper.id == 8 {
+                    RidgePrint()
+                } else {
+                    LinearGradient(colors: paper.stops, startPoint: .top, endPoint: .bottom)
+                }
                 ForEach(0..<paper.glows.count, id: \.self) { index in
                     let glow = paper.glows[index]
                     RadialGradient(

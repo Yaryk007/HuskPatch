@@ -167,13 +167,13 @@ struct HomeScreen: View {
         let drawerFade = clamp01((d - 0.25) * 2.5)
         let dockFade = clamp01(1 - d * 3) * clamp01((i - 0.3) * 2)
         let hide = L.ch * 0.2 * (1 - i)
-        let drawerItems = Array(HomeItem.drawer(showDummy: os.dummyFolder).enumerated())
-        let dockItems = Array(HomeItem.dock.enumerated())
-        let homeItems = os.homeApps ? Array(HomeItem.home.enumerated()) : []
+        let drawerItems = drawerFade > 0 ? Array(HomeItem.drawer(showDummy: os.dummyFolder).enumerated()) : []
+        let dockItems = dockFade > 0 ? Array(HomeItem.dock.enumerated()) : []
+        let homeItems = os.homeApps && dockFade > 0 ? Array(HomeItem.home.enumerated()) : []
         let homeRows = (HomeItem.home.count + 3) / 4
 
         return ZStack {
-            if os.clockWidget {
+            if os.clockWidget && dockFade > 0 {
                 clockWidget(L)
                     .offset(y: -L.ch * 0.1 * (1 - i))
                     .opacity(Double(dockFade))
@@ -243,8 +243,9 @@ struct HomeScreen: View {
 
             if showLabel {
                 Text(os.t(item.name))
-                    .font(.system(size: L.labelSize, weight: .medium))
-                    .foregroundColor(.primary)
+                    .font(.system(size: L.labelSize, weight: .semibold))
+                    .foregroundColor(drawer.value > 0.25 ? .primary : .white)
+                    .shadow(color: .black.opacity(drawer.value > 0.25 ? 0 : 0.45), radius: 2, y: 1)
                     .lineLimit(1)
                     .frame(width: rect.width * 1.3)
                     .position(x: rect.midX, y: labelY)
@@ -723,18 +724,21 @@ struct HomeScreen: View {
 
     private func clockWidget(_ L: HomeLayout) -> some View {
         TimelineView(.everyMinute) { context in
-            VStack(spacing: 2) {
-                Text(ClockText.string(for: context.date, h24: os.clock24h))
-                    .font(.system(size: L.w * 0.2, weight: .thin))
-                    .monospacedDigit()
+            VStack(alignment: .leading, spacing: 0) {
                 Text(dateLine(context.date))
-                    .font(.system(size: L.w * 0.045, weight: .semibold))
+                    .font(.system(size: min(18, L.w * 0.038), weight: .semibold, design: .monospaced))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Text(ClockText.string(for: context.date, h24: os.clock24h))
+                    .font(.system(size: min(L.w * 0.245, L.ch * 0.139), weight: .black))
+                    .fontWidth(.condensed)
+                    .monospacedDigit()
+                    .tracking(-L.w * 0.012)
             }
             .foregroundColor(.white)
-            .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
+            .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
         }
-        .frame(width: L.w)
-        .position(x: L.w / 2, y: L.widgetTop + L.w * 0.14)
+        .frame(width: L.w * 0.84, alignment: .leading)
+        .position(x: L.w / 2, y: L.widgetTop + L.ch * 0.09)
     }
 
     private func dateLine(_ date: Date) -> String {

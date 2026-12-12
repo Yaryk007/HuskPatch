@@ -56,7 +56,7 @@ enum ApkMetadata {
 
     /// The app's package name (`com.example.game`), from the manifest's root element.
     static func packageName(_ manifest: Data) -> String? {
-        guard let root = elements(manifest).first(where: { $0.name == "manifest" }),
+        guard let root = elements(manifest, through: "manifest").last, root.name == "manifest",
               let value = root.attributes.first(where: { $0.name == "package" })?.value,
               !value.isEmpty, value.count < 200 else { return nil }
         return value
@@ -65,7 +65,7 @@ enum ApkMetadata {
     /// nil means unreadable; false means a base APK, true means a split (including asset packs).
     /// APK file names are arbitrary. Android identifies splits by the root manifest's `split` attribute.
     static func isSplit(_ manifest: Data) -> Bool? {
-        guard let root = elements(manifest).first(where: { $0.name == "manifest" }),
+        guard let root = elements(manifest, through: "manifest").last, root.name == "manifest",
               let package = root.attributes.first(where: { $0.name == "package" }),
               package.dataType == 0x03, let name = package.value, !name.isEmpty else { return nil }
         guard let split = root.attributes.first(where: { $0.name == "split" }) else { return false }
@@ -75,7 +75,7 @@ enum ApkMetadata {
 
     /// The app's versionCode, from the manifest's root element (an integer attribute).
     static func versionCode(_ manifest: Data) -> Int? {
-        guard let root = elements(manifest).first(where: { $0.name == "manifest" }),
+        guard let root = elements(manifest, through: "manifest").last, root.name == "manifest",
               let attr = root.attributes.first(where: { $0.name == "versionCode" }),
               attr.dataType == 0x10 || attr.dataType == 0x11 else { return nil }
         return Int(attr.data)
@@ -174,7 +174,7 @@ enum ApkMetadata {
     /// Both files this reads are the same format — AndroidManifest.xml and an
     /// adaptive icon's XML are both compiled resources — so the walk is written
     /// once and the callers decide what they are looking for.
-    static func elements(_ data: Data) -> [Element] {
+    static func elements(_ data: Data, through target: String? = nil) -> [Element] {
         let r = Reader(data)
         guard r.u16(0) == 0x0003 else { return [] }   // RES_XML_TYPE
 
@@ -218,6 +218,7 @@ enum ApkMetadata {
                                              ?? pool.string(Int(typed))))
                 }
                 out.append(Element(name: name, attributes: attrs))
+                if name == target { return out }
             default:
                 break
             }
@@ -228,7 +229,7 @@ enum ApkMetadata {
 
     /// The `<application>` element's attributes, keyed by their framework id.
     private static func applicationAttributes(_ data: Data) -> [UInt32: Attribute]? {
-        guard let app = elements(data).first(where: { $0.name == "application" })
+        guard let app = elements(data, through: "application").last, app.name == "application"
         else { return nil }
 
         var found: [UInt32: Attribute] = [:]
@@ -311,8 +312,7 @@ private final class ResourceTable {
     /// The string a resource id resolves to, preferring the default locale.
     func string(for id: UInt32) -> String? {
         let found = entries(for: id).filter { $0.dataType == 0x03 }
-        guard !found.isEmpty else { return nil }
-        let best = found.first { $0.locale == 0 } ?? found[0]
+        guard let best = found.first(where: { $0.locale == 0 }) ?? found.first else { return nil }
         return values.string(Int(best.data))
     }
 

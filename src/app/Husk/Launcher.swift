@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import SwiftUI
+import ModemOS
 
 // MARK: - one library
 
@@ -47,7 +48,7 @@ enum LibraryItem: Identifiable, Hashable {
     /// Games on the translation layer (a Flutter app is an app unless it calls itself a game), and what Android itself files as a game.
     var isGame: Bool {
         switch self {
-        case .game(let g): return (g.report?.nativeEngine != .flutter && g.report?.engine != "Flutter" && g.report?.webKind == nil) || g.isGameCategory
+        case .game(let g): return g.androidRequirement == nil && ((g.report?.nativeEngine != .flutter && g.report?.engine != "Flutter" && g.report?.webKind == nil) || g.isGameCategory)
         case .app(let p): return p.category == "Game"
         case .android: return false
         case .ps4: return true
@@ -216,30 +217,29 @@ struct HomeView: View {
     /// Everything, most recent first.
     private var items: [LibraryItem] { Launcher.byRecent(Launcher.items(store: store, host: host)) }
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
-                                count: UIDevice.current.userInterfaceIdiom == .pad ? 6 : 3)
+    private let columns = [GridItem(.adaptive(minimum: 72, maximum: 108), spacing: 16, alignment: .top)]
 
     var body: some View {
         NavigationStack(path: $router.home) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     topBar
-                    SearchField(text: $query, prompt: "Search your games…")
-                    notices
                     let items = self.items
+                    if !items.isEmpty { SearchField(text: $query, prompt: "Search apps and games") }
+                    notices
                     if items.isEmpty {
                         WelcomeCard()
                     } else {
                         let shown = items.filter { matches(query, $0.title, $0.packageName ?? "") }
-                        if query.isEmpty, let recent = items.first(where: { $0.lastUsed != nil }) ?? items.first {
+                        if query.isEmpty, let recent = items.first, recent.lastUsed != nil {
                             RecentlyPlayedCard(item: recent) { Launcher.play(recent) { router.home.append($0) } }
                         }
                         HStack(alignment: .firstTextBaseline) {
-                            Text(query.isEmpty ? "Your Games" : "Results")
+                            Text(query.isEmpty ? "Library" : "Results")
                                 .font(.system(size: 20, weight: .bold))
                                 .foregroundStyle(Console.text)
                             Spacer()
-                            if query.isEmpty, items.count > 6 {
+                            if query.isEmpty, items.count > 12 {
                                 Button("See All") { router.tab = .library }
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(Theme.accent)
@@ -250,7 +250,7 @@ struct HomeView: View {
                             NoResults(query: query)
                         } else {
                             LazyVGrid(columns: columns, spacing: 16) {
-                                ForEach(shown.prefix(query.isEmpty ? 12 : 90)) { item in
+                                ForEach(shown.prefix(query.isEmpty ? 12 : shown.count)) { item in
                                     HuskLink(value: item.route) { HomeGameTile(item: item) }
                                         .buttonStyle(CardButtonStyle())
                                         .accessibilityLabel(item.title)
@@ -277,17 +277,22 @@ struct HomeView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Text("HuskPatch")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .font(.system(size: 36, weight: .black).italic())
+                .tracking(-1.8)
                 .foregroundStyle(Console.text)
-                .fixedSize()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             if holiday && Holiday.inSeason { ChristmasTree(size: 22) }
             Spacer(minLength: 4)
+            HuskLink(value: LibraryRoute.androidSystem) {
+                AndroidMark(size: 30).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Android system")
             Button { router.addSomething() } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(Console.text)
-                    .frame(width: 36, height: 36)
-                    .background(Console.raised, in: Circle())
+                    .frame(width: 44, height: 44)
             }
             .accessibilityLabel("Add a game or app")
             HomeAvatar()
@@ -308,75 +313,73 @@ struct HomeView: View {
     }
 }
 
-/// The game played last, as a wide card: its picture, its name, "Recently Played" and a round Play button.
+/// Keep the detail link and launch action separate for keyboard and VoiceOver users.
 private struct RecentlyPlayedCard: View {
     let item: LibraryItem
     let play: () -> Void
     @ObservedObject private var router = Router.shared
 
     var body: some View {
-        HuskLink(value: item.route) {
-            ZStack(alignment: .bottomLeading) {
-                ItemBackdrop(item: item, pixels: 1200, fallback: Console.card)
-                // a scrim under the words, so they read on any picture
-                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
-                HStack(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(item.title)
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        Text(item.lastUsed == nil ? "Recently Added" : "Recently Played")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .padding(.horizontal, 8).frame(height: 22)
-                            .background(.white.opacity(0.18), in: Capsule())
-                    }
-                    Spacer(minLength: 8)
-                    Button(action: play) {
-                        Image(systemName: item.isGame ? "play.fill" : "arrow.up.forward")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 46, height: 46)
-                            .background(Color.white, in: Circle())
-                    }
-                    .accessibilityLabel((item.isGame ? "Play " : "Open ") + item.title)
-                }
-                .padding(16)
+        ZStack(alignment: .bottomLeading) {
+            if let art = item.artworkPath {
+                Color.clear.overlay { PictureView(path: art, pixels: 1100) }.clipped()
+                LinearGradient(colors: [.clear, .black.opacity(0.86)], startPoint: .top, endPoint: .bottom)
+            } else {
+                RidgePrint()
             }
-            .frame(height: 180)
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Console.outline, lineWidth: 0.5))
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            HStack(spacing: 12) {
+                HuskLink(value: item.route) {
+                    HStack(spacing: 12) {
+                        ItemIcon(item: item, size: 54)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.usedText ?? item.platformName)
+                                .font(.system(.caption, design: .monospaced))
+                            Text(item.title).font(.title2.bold()).lineLimit(2)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button(action: play) {
+                    Image(systemName: item.isGame ? "play.fill" : "arrow.up.forward")
+                        .font(.title3.bold()).foregroundStyle(.black)
+                        .frame(width: 48, height: 48)
+                        .background(Console.apricot, in: Circle())
+                }
+                .accessibilityLabel((item.isGame ? "Play " : "Open ") + item.title)
+            }
+            .padding(16)
+            .background(.black.opacity(0.36))
         }
-        .buttonStyle(CardButtonStyle())
+        .frame(height: 200)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .libraryItemMenu(item) { router.home.append($0) }
     }
 }
 
-/// One game in Home's grid: the icon as a rounded square, the name, and the platform with its status dot.
 struct HomeGameTile: View {
     let item: LibraryItem
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(spacing: 7) {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { GeometryReader { geo in ItemIcon(item: item, size: geo.size.width) } }
-                .shadow(color: .black.opacity(0.3), radius: 5, y: 3)
+                .overlay(alignment: .bottomTrailing) {
+                    if let status = item.status {
+                        Circle().fill(status.color).frame(width: 12, height: 12)
+                            .overlay(Circle().stroke(Console.page, lineWidth: 3))
+                            .accessibilityLabel(status.label)
+                    }
+                }
             Text(item.title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(Console.text)
-                .lineLimit(1)
-            HStack(spacing: 4) {
-                Circle().fill(item.status?.color ?? Console.textDim).frame(width: 6, height: 6)
-                Text(item.platformShort)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Console.textDim)
-                    .lineLimit(1)
-            }
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
         }
     }
 }
@@ -582,41 +585,26 @@ private struct JITNotice: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button { Self.toggle(jit) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.orange)
-                    Text("JIT is off").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                    Spacer(minLength: 0)
-                    if jit.busy { ProgressView() } else {
-                        Text("Turn On")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 12).frame(height: 28)
-                            .background(Color.white, in: Capsule())
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Button { Self.toggle(jit) } label: {
+                    if jit.busy {
+                        ProgressView()
+                    } else {
+                        Label("Enable JIT", systemImage: "bolt.fill").font(.subheadline.bold())
                     }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Console.hairline, lineWidth: 0.5))
+                .disabled(jit.busy)
+                Spacer()
+                Button("Play without JIT") { router.tab = .settings }
+                    .font(.subheadline)
             }
-            .buttonStyle(CardButtonStyle())
-            .disabled(jit.busy)
-            Button { router.tab = .settings } label: {
-                Text("Play without JIT")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Console.hairline, lineWidth: 0.5))
-            }
-            .buttonStyle(CardButtonStyle())
+            .foregroundStyle(Console.text)
+            .frame(minHeight: 44)
             if let error = jit.error {
                 Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
+            Divider()
         }
     }
 }
@@ -667,28 +655,33 @@ private struct WelcomeCard: View {
     @ObservedObject private var router = Router.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "gamecontroller.fill")
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(Console.text)
-                .frame(width: 60, height: 60)
-                .background(Console.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Add your first game")
-                    .font(.system(size: 26, weight: .heavy))
-                    .foregroundStyle(Console.text)
-                Text("Pick an APK or a bundle (.xapk, .apkm, .apks), or share one to Husk from Files or Safari. Games run "
-                   + "straight on your iPhone. Other apps run inside Android. PS4 games are extracted folders put in "
-                   + "Husk's PS4 Games folder.")
-                    .font(.subheadline)
-                    .foregroundStyle(Console.textDim)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 18) {
+            RidgePrint()
+                .frame(height: 208)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text("Your first app")
+                .font(.largeTitle.weight(.black)).tracking(-1)
+            Text("Pick an APK or a split bundle from Files. You can also share an app directly to HuskPatch.")
+                .foregroundStyle(Console.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { router.addSomething() } label: {
+                Label("Import APK", systemImage: "square.and.arrow.down")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .foregroundStyle(.black)
+                    .background(Console.apricot, in: RoundedRectangle(cornerRadius: 10))
             }
-            Button { router.addSomething() } label: { Text("Add a Game or App") }
-                .buttonStyle(ConsolePlayButtonStyle())
+            HuskLink(value: LibraryRoute.androidSystem) {
+                HStack {
+                    AndroidMark(size: 32)
+                    Text("Set up Android").font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.bold())
+                }
+                .frame(minHeight: 48)
+                .foregroundStyle(Console.text)
+            }
         }
-        .padding(20)
-        .background(Console.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -804,10 +797,21 @@ struct LibraryScreen: View {
         NavigationStack(path: $router.library) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    SearchField(text: $query, prompt: "Search your games…")
+                    SearchField(text: $query, prompt: "Search by name or package")
                     HStack(spacing: 8) {
-                        ForEach(LibraryPill.allCases) { p in
-                            ConsoleChip(title: p.title, selected: pill == p) { withAnimation(.easeOut(duration: 0.18)) { pill = p } }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 18) {
+                                ForEach(LibraryPill.allCases) { p in
+                                    Button(p.title) { pill = p }
+                                        .font(.subheadline.bold())
+                                        .foregroundStyle(pill == p ? Console.text : Console.textDim)
+                                        .frame(minHeight: 44)
+                                        .overlay(alignment: .bottom) {
+                                            if pill == p { Rectangle().fill(Theme.accent).frame(height: 3) }
+                                        }
+                                        .accessibilityAddTraits(pill == p ? .isSelected : [])
+                                }
+                            }
                         }
                         Spacer(minLength: 0)
                         Menu {
@@ -827,7 +831,7 @@ struct LibraryScreen: View {
 
                     let items = Launcher.items(store: store, host: host)
                         .filter(pill.includes)
-                        .filter { matches(query, $0.title) }
+                        .filter { matches(query, $0.title, $0.packageName ?? "") }
                         .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
                     let playstation = items.filter(\.isPS4)
                     let android = items.filter { !$0.isPS4 }
@@ -905,6 +909,7 @@ struct LibraryScreen: View {
     private func caption(_ item: LibraryItem) -> String? {
         switch item {
         case .game(let g):
+            if g.androidRequirement != nil { return "Use full Android" }
             if g.packageName == GeodeSupport.launcherPackage { return "Geode" }
             return g.report?.canRun == true ? nil : "May not run"
         case .android:

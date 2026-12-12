@@ -1441,38 +1441,60 @@ NAT(G_pathLength)
 
 /* ================================================================== the frame on screen */
 
+/* One spare buffer lets the Android UI thread publish the next frame while
+ * ANGLE is uploading the last one. Only the render thread takes frames. */
+typedef struct {
+    uint8_t *pixels;
+    size_t capacity;
+} ui_buffer;
+
 static struct {
     pthread_mutex_t lock;
-    uint8_t *px; int w, h;          /* the latest frame the view system drew */
+    ui_buffer pending, display;
+    int width, height;
     atomic_bool fresh;
-    atomic_bool any;
 } S = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-/* husk.Native.present(long bitmap): the window's views, drawn; the GL thread puts them on screen. */
 NAT(G_present)
 {
     (void)self; (void)ret;
     gbitmap *b = H(gbitmap, 0);
-    if (!b) { atomic_store(&S.any, false); atomic_store(&S.fresh, true); return true; }
     pthread_mutex_lock(&S.lock);
-    if (S.w != b->w || S.h != b->h) { free(S.px); S.px = malloc(b->stride * (size_t)b->h); S.w = b->w; S.h = b->h; }
-    memcpy(S.px, b->px, b->stride * (size_t)b->h);
-    pthread_mutex_unlock(&S.lock);
-    atomic_store(&S.any, true);
+    if (b) {
+        size_t bytes = b->stride * (size_t)b->h;
+        if (bytes > S.pending.capacity) {
+            uint8_t *pixels = realloc(S.pending.pixels, bytes);
+            if (!pixels) {
+                pthread_mutex_unlock(&S.lock);
+                return true;
+            }
+            S.pending = (ui_buffer){ pixels, bytes };
+        }
+        memcpy(S.pending.pixels, b->px, bytes);
+    }
+    S.width = b ? b->w : 0;
+    S.height = b ? b->h : 0;
     atomic_store(&S.fresh, true);
+    pthread_mutex_unlock(&S.lock);
     return true;
 }
 
-/* For the GL thread: when there is a new frame, its pixels (locked until tl_ui_frame_done). */
+/* The returned pixels stay valid until this same GL thread takes another frame. */
 bool tl_ui_frame_take(const uint8_t **px, int *w, int *h, bool *any)
 {
-    if (!atomic_exchange(&S.fresh, false)) return false;
+    if (!atomic_load(&S.fresh)) return false;
     pthread_mutex_lock(&S.lock);
-    *px = S.px; *w = S.w; *h = S.h; *any = atomic_load(&S.any);
+    ui_buffer spare = S.display;
+    S.display = S.pending;
+    S.pending = spare;
+    *px = S.display.pixels;
+    *w = S.width;
+    *h = S.height;
+    *any = S.width > 0 && S.height > 0;
+    atomic_store(&S.fresh, false);
+    pthread_mutex_unlock(&S.lock);
     return true;
 }
-void tl_ui_frame_done(void) { pthread_mutex_unlock(&S.lock); }
-bool tl_ui_has_frame(void) { return atomic_load(&S.any); }
 
 static const struct { const char *name, *sig; dvm_native_fn fn; } k_gfx[] = {
     { "bmNew", "(II)J", G_bmNew },

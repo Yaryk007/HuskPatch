@@ -68,7 +68,7 @@ struct HomeLayout {
 
     var sheetX: CGFloat { w * 0.045 }
     var sheetWidth: CGFloat { w * 0.91 }
-    var sheetRadius: CGFloat { w * 0.085 }
+    var sheetRadius: CGFloat { w * 0.059 }
     var sheetOpenTop: CGFloat { ch * 0.085 }
     var sheetBottom: CGFloat { h - ch * 0.029 - navHeight }
     var sheetHeight: CGFloat { sheetBottom - sheetOpenTop }
@@ -82,8 +82,8 @@ struct HomeLayout {
 
     // MARK: Icons in the drawer (three columns, four rows)
 
-    var iconSize: CGFloat { w * 0.19 }
-    var labelSize: CGFloat { w * 0.032 }
+    var iconSize: CGFloat { min(w * 0.17, ch * 0.12) }
+    var labelSize: CGFloat { min(w * 0.033, 18) }
 
     func iconRadius(_ roundness: Double) -> CGFloat { iconSize * CGFloat(roundness) }
 
@@ -101,7 +101,7 @@ struct HomeLayout {
 
     // MARK: Dock (inside the peeking drawer)
 
-    var dockIconSize: CGFloat { w * 0.165 }
+    var dockIconSize: CGFloat { min(w * 0.147, ch * 0.128) }
 
     func dockIcon(_ index: Int, drawer d: CGFloat) -> CGRect {
         let gap = (sheetWidth - 4 * dockIconSize) / 5

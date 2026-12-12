@@ -15,7 +15,11 @@ final class IncomingFiles: ObservableObject {
     /// Files waiting for the person to say where they go.
     @Published var waiting: [URL] = []
     /// Files meant for Android, held until Android is up to take them.
-    @Published private(set) var forAndroid: [URL] = []
+    @Published private(set) var forAndroid = AndroidInstall.pending()
+    @Published var showAndroidSetup = false
+    @Published var candidate: TLApp?
+    @Published private(set) var installFailed = false
+    @Published private(set) var installing = false
 
     private var gathering: [URL] = []
     private var gatherTask: Task<Void, Never>?
@@ -222,23 +226,76 @@ final class IncomingFiles: ObservableObject {
         TranslationLayerStore.shared.add(urls, move: true)
     }
 
-    /// Installed into Android -- now if it is up, otherwise as soon as it is.
     func sendToAndroid() {
         let urls = waiting
         waiting = []
+        queueAndroid(urls, removeCopies: true)
+    }
+
+    func useAndroid(for app: TLApp) {
+        let host = AndroidHost.shared
+        if let id = app.packageName, host.packages.contains(where: { $0.name == id }) {
+            if host.isReady && host.busy == nil {
+                host.launch(id) { Router.shared.openGuest() }
+            } else {
+                Router.shared.pendingAndroidLaunch = id
+                showAndroidSetup = true
+            }
+        } else {
+            candidate = app
+        }
+    }
+
+    func queueAndroid(_ urls: [URL], removeCopies: Bool = false) {
         guard !urls.isEmpty else { return }
-        forAndroid += urls
-        installForAndroidIfReady()
+        preparing = "Preparing Android install…"
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try AndroidInstall.prepare(urls) }
+            if removeCopies {
+                for url in urls { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            }
+            await MainActor.run {
+                self.preparing = nil
+                switch result {
+                case .success(let batches):
+                    self.forAndroid += batches
+                    if !AndroidHost.shared.isReady || self.installFailed { self.showAndroidSetup = true }
+                    self.installForAndroidIfReady()
+                case .failure(let error):
+                    AndroidHost.shared.say("Couldn’t prepare the APK", error.localizedDescription, good: false)
+                }
+            }
+        }
     }
 
     func installForAndroidIfReady() {
-        guard AndroidHost.shared.isReady, AndroidHost.shared.busy == nil, !forAndroid.isEmpty else { return }
-        let urls = forAndroid
-        forAndroid = []
-        // An expansion file is not a package: Android's installer would refuse the whole set over it
-        let obbs = urls.filter { $0.pathExtension.lowercased() == "obb" }
-        if !obbs.isEmpty { HuskLog.log("ui", "not installing \(obbs.map(\.lastPathComponent)) into Android: expansion files only go with the translation layer") }
-        AndroidHost.shared.install(urls.filter { $0.pathExtension.lowercased() != "obb" })
+        let host = AndroidHost.shared
+        guard host.isReady, host.busy == nil, !installing, !installFailed,
+              let batch = forAndroid.first else { return }
+        installing = true
+        host.install(batch.files) { success in
+            self.installing = false
+            if success {
+                self.removeFirstInstall()
+                self.installForAndroidIfReady()
+            } else {
+                self.installFailed = true
+                self.showAndroidSetup = true
+            }
+        }
+    }
+
+    func resumeInstall(discard: Bool) {
+        guard !installing else { return }
+        if discard { removeFirstInstall() }
+        installFailed = false
+        installForAndroidIfReady()
+    }
+
+    private func removeFirstInstall() {
+        guard let batch = forAndroid.first else { return }
+        try? FileManager.default.removeItem(at: batch.id)
+        forAndroid.removeFirst()
     }
 
     func discard() {
@@ -253,38 +310,51 @@ struct IncomingChooser: View {
     @ObservedObject private var host = AndroidHost.shared
     @ObservedObject private var guest = GuestImage.shared
 
-    private var title: String {
-        guard let first = incoming.waiting.first else { return "" }
-        return incoming.waiting.count == 1 ? first.lastPathComponent : "\(incoming.waiting.count) files"
-    }
+    @State private var recommendation: AndroidRequirement?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Add to Husk").font(.title2.weight(.bold))
-                Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Install app").font(.largeTitle.bold())
+                Text(incoming.waiting.count == 1 ? incoming.waiting[0].lastPathComponent : "\(incoming.waiting.count) files")
+                    .font(.system(.subheadline, design: .monospaced))
+                    .foregroundStyle(.secondary).lineLimit(2)
+                if let recommendation {
+                    Text(recommendation.reason).font(.subheadline)
+                    androidChoice
+                    translationChoice
+                } else {
+                    translationChoice
+                    androidChoice
+                }
+                Button("Cancel", role: .cancel) { incoming.discard() }
+                    .frame(maxWidth: .infinity)
             }
-
-            choice(icon: "bolt.fill", title: "Translation Layer",
-                   detail: "Runs the game directly on your iPhone, without starting Android. Best for games.") {
-                incoming.sendToTranslationLayer()
-            }
-            choice(icon: "apps.iphone", title: "Android",
-                   detail: androidDetail) {
-                incoming.sendToAndroid()
-            }
-
-            Button("Cancel", role: .cancel) { incoming.discard() }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 2)
+            .padding(22)
         }
-        .padding(22)
+        .task(id: incoming.waiting) {
+            let files = incoming.waiting
+            recommendation = nil
+            let match = await Task.detached(priority: .userInitiated) {
+                AndroidRequirement.detect(in: files)
+            }.value
+            if !Task.isCancelled { recommendation = match }
+        }
     }
 
-    private var androidDetail: String {
-        if host.isReady { return "Installs it into Android, where any app can run." }
-        if guest.state == .ready { return "Installs it into Android the next time Android starts." }
-        return "Installs it into Android once Android is downloaded and started."
+    private var androidChoice: some View {
+        choice(icon: "apps.iphone", title: recommendation == nil ? "Full Android" : "Full Android · Recommended",
+               detail: host.isReady ? "Install in the running system." :
+                guest.state == .ready ? "Queue for the next Android start." : "Set up Android and install after boot.") {
+            incoming.sendToAndroid()
+        }
+    }
+
+    private var translationChoice: some View {
+        choice(icon: "bolt.fill", title: "Translation layer",
+               detail: "Run directly on iPhone. Fast startup for compatible apps and games.") {
+            incoming.sendToTranslationLayer()
+        }
     }
 
     private func choice(icon: String, title: String, detail: String, action: @escaping () -> Void) -> some View {

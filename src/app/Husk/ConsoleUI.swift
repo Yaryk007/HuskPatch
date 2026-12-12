@@ -12,14 +12,14 @@ enum Console {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
     }
 
-    /// The page: Husk's deep navy, or near-white.
-    static let page = adaptive(dark: UIColor(red: 0.035, green: 0.047, blue: 0.098, alpha: 1), light: UIColor(white: 0.965, alpha: 1))
+    static let apricot = Color(red: 1, green: 0.68, blue: 0.42)
+    static let page = adaptive(dark: UIColor(red: 0.035, green: 0.072, blue: 0.078, alpha: 1), light: UIColor(red: 0.975, green: 0.97, blue: 0.945, alpha: 1))
     /// Cards and wells on the page.
-    static let card = adaptive(dark: UIColor(red: 0.075, green: 0.094, blue: 0.161, alpha: 1), light: UIColor(white: 0.905, alpha: 1))
+    static let card = adaptive(dark: UIColor(red: 0.078, green: 0.126, blue: 0.13, alpha: 1), light: UIColor(white: 0.905, alpha: 1))
     /// One step up from a card: buttons beside Play.
-    static let raised = adaptive(dark: UIColor(red: 0.110, green: 0.133, blue: 0.220, alpha: 1), light: UIColor(white: 0.865, alpha: 1))
-    /// A card's outline on the navy page.
-    static let outline = adaptive(dark: UIColor(red: 0.20, green: 0.24, blue: 0.40, alpha: 0.55), light: UIColor(white: 0, alpha: 0.06))
+    static let raised = adaptive(dark: UIColor(red: 0.13, green: 0.18, blue: 0.19, alpha: 1), light: UIColor(white: 0.865, alpha: 1))
+    /// A card's outline on the page.
+    static let outline = adaptive(dark: UIColor(red: 0.25, green: 0.35, blue: 0.35, alpha: 0.55), light: UIColor(white: 0, alpha: 0.06))
     /// An unselected chip.
     static let chip = adaptive(dark: UIColor(white: 1, alpha: 0.12), light: UIColor(white: 0, alpha: 0.07))
     static let hairline = adaptive(dark: UIColor(white: 1, alpha: 0.08), light: UIColor(white: 0, alpha: 0.08))

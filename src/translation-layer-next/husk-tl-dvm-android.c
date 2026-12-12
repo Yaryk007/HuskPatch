@@ -635,12 +635,11 @@ static void log_pending(const char *where)
 /* ---- the view system's frame, drawn over whatever the app's GL drew (its own context, so the app's GL state is never touched) */
 
 bool tl_ui_frame_take(const uint8_t **px, int *w, int *h, bool *any);
-void tl_ui_frame_done(void);
-bool tl_ui_has_frame(void);
 
 typedef struct {
     uint32_t prog, tex, vbo;
     int tw, th;
+    uint64_t uploaded_seq;
 } overlay;
 
 static uint32_t ov_shader(uint32_t kind, const char *src)
@@ -681,50 +680,74 @@ static void ov_init_flip(overlay *o, bool bottom_up)
 }
 static void ov_init(overlay *o) { ov_init_flip(o, false); }
 
-static void ov_upload(overlay *o, const uint8_t *px, int w, int h)
+/* The compositor owns one GL context per render thread. Resolve its
+ * entry points once, outside both the frame loop and the pixel lock. */
+typedef struct {
+    void (*bindTex)(uint32_t, uint32_t);
+    void (*texParam)(uint32_t, uint32_t, int32_t);
+    void (*texImage)(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, const void *);
+    void (*texSub)(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, const void *);
+    void (*activeTex)(uint32_t);
+    void (*pixelStore)(uint32_t, int32_t);
+    void (*viewport)(int32_t, int32_t, int32_t, int32_t);
+    void (*useProgram)(uint32_t);
+    void (*enable)(uint32_t);
+    void (*disable)(uint32_t);
+    void (*blendFunc)(uint32_t, uint32_t);
+    void (*bindBuf)(uint32_t, uint32_t);
+    void (*attrPtr)(uint32_t, int32_t, uint32_t, uint8_t, int32_t, const void *);
+    void (*enableAttr)(uint32_t);
+    void (*draw)(uint32_t, int32_t, int32_t);
+} overlay_gl;
+
+static overlay_gl ov_functions(void)
 {
-    void (*bindTex)(uint32_t, uint32_t) = gl_fn("glBindTexture");
-    void (*texParam)(uint32_t, uint32_t, int32_t) = gl_fn("glTexParameteri");
-    void (*texImage)(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, const void *) = gl_fn("glTexImage2D");
-    void (*texSub)(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, const void *) = gl_fn("glTexSubImage2D");
-    void (*activeTex)(uint32_t) = gl_fn("glActiveTexture");
-    void (*pixelStore)(uint32_t, int32_t) = gl_fn("glPixelStorei");
-    activeTex(0x84C0);
-    bindTex(0x0DE1, o->tex);
-    pixelStore(0x0CF5, 4);
-    if (o->tw != w || o->th != h) {
-        texParam(0x0DE1, 0x2801, 0x2601); texParam(0x0DE1, 0x2800, 0x2601);
-        texParam(0x0DE1, 0x2802, 0x812F); texParam(0x0DE1, 0x2803, 0x812F);
-        texImage(0x0DE1, 0, 0x1908, w, h, 0, 0x1908, 0x1401, px);
-        o->tw = w; o->th = h;
-    } else texSub(0x0DE1, 0, 0, 0, w, h, 0x1908, 0x1401, px);
+    return (overlay_gl){
+        .bindTex = gl_fn("glBindTexture"),
+        .texParam = gl_fn("glTexParameteri"),
+        .texImage = gl_fn("glTexImage2D"),
+        .texSub = gl_fn("glTexSubImage2D"),
+        .activeTex = gl_fn("glActiveTexture"),
+        .pixelStore = gl_fn("glPixelStorei"),
+        .viewport = gl_fn("glViewport"),
+        .useProgram = gl_fn("glUseProgram"),
+        .enable = gl_fn("glEnable"),
+        .disable = gl_fn("glDisable"),
+        .blendFunc = gl_fn("glBlendFunc"),
+        .bindBuf = gl_fn("glBindBuffer"),
+        .attrPtr = gl_fn("glVertexAttribPointer"),
+        .enableAttr = gl_fn("glEnableVertexAttribArray"),
+        .draw = gl_fn("glDrawArrays"),
+    };
 }
 
-static void ov_draw(overlay *o, int vw, int vh)
+static void ov_upload(const overlay_gl *gl, overlay *o, const uint8_t *px, int w, int h)
 {
-    void (*viewport)(int32_t, int32_t, int32_t, int32_t) = gl_fn("glViewport");
-    void (*useProgram)(uint32_t) = gl_fn("glUseProgram");
-    void (*enable)(uint32_t) = gl_fn("glEnable");
-    void (*disable)(uint32_t) = gl_fn("glDisable");
-    void (*blendFunc)(uint32_t, uint32_t) = gl_fn("glBlendFunc");
-    void (*bindTex)(uint32_t, uint32_t) = gl_fn("glBindTexture");
-    void (*bindBuf)(uint32_t, uint32_t) = gl_fn("glBindBuffer");
-    void (*attrPtr)(uint32_t, int32_t, uint32_t, uint8_t, int32_t, const void *) = gl_fn("glVertexAttribPointer");
-    void (*enableAttr)(uint32_t) = gl_fn("glEnableVertexAttribArray");
-    void (*draw)(uint32_t, int32_t, int32_t) = gl_fn("glDrawArrays");
-    void (*activeTex)(uint32_t) = gl_fn("glActiveTexture");
+    gl->activeTex(0x84C0);
+    gl->bindTex(0x0DE1, o->tex);
+    gl->pixelStore(0x0CF5, 4);
+    if (o->tw != w || o->th != h) {
+        gl->texParam(0x0DE1, 0x2801, 0x2601); gl->texParam(0x0DE1, 0x2800, 0x2601);
+        gl->texParam(0x0DE1, 0x2802, 0x812F); gl->texParam(0x0DE1, 0x2803, 0x812F);
+        gl->texImage(0x0DE1, 0, 0x1908, w, h, 0, 0x1908, 0x1401, px);
+        o->tw = w; o->th = h;
+    } else gl->texSub(0x0DE1, 0, 0, 0, w, h, 0x1908, 0x1401, px);
+}
+
+static void ov_draw(const overlay_gl *gl, overlay *o, int vw, int vh)
+{
     if (!o->tw) return;
-    viewport(0, 0, vw, vh);
-    disable(0x0B71); disable(0x0B44); disable(0x0C11); disable(0x0B90);    /* depth, cull, scissor, stencil */
-    enable(0x0BE2);
-    blendFunc(1, 0x0303);                                                  /* premultiplied: ONE, ONE_MINUS_SRC_ALPHA */
-    useProgram(o->prog);
-    activeTex(0x84C0);
-    bindTex(0x0DE1, o->tex);
-    bindBuf(0x8892, o->vbo);
-    attrPtr(0, 2, 0x1406, 0, 0, NULL);
-    enableAttr(0);
-    draw(0x0005, 0, 4);
+    gl->viewport(0, 0, vw, vh);
+    gl->disable(0x0B71); gl->disable(0x0B44); gl->disable(0x0C11); gl->disable(0x0B90);    /* depth, cull, scissor, stencil */
+    gl->enable(0x0BE2);
+    gl->blendFunc(1, 0x0303);                                                  /* premultiplied: ONE, ONE_MINUS_SRC_ALPHA */
+    gl->useProgram(o->prog);
+    gl->activeTex(0x84C0);
+    gl->bindTex(0x0DE1, o->tex);
+    gl->bindBuf(0x8892, o->vbo);
+    gl->attrPtr(0, 2, 0x1406, 0, 0, NULL);
+    gl->enableAttr(0);
+    gl->draw(0x0005, 0, 4);
 }
 
 /* ---- EGL for the app's own threads (a GLSurfaceView copied into the app, an engine's GL thread, EGL14 users)
@@ -912,32 +935,27 @@ static dvm_native_fn egl_native_lookup(const char *name, const char *sig)
 }
 
 /* drawing the app's frame on the render thread: a quad at the view's place, the frame's bottom row first */
-static void app_frame_draw(overlay *o, overlay *up, int vw, int vh)
+static void app_frame_draw(const overlay_gl *gl, overlay *o, overlay *up, int vw, int vh)
 {
     pthread_mutex_lock(&E2.lk);
     bool on = E2.on; uint32_t tex = E2.tex; int x = E2.x, y = E2.y, w = E2.w, h = E2.h;
-    if (on && !tex && E2.px) { ov_upload(up, E2.px, E2.pw, E2.ph); }
+    /* A UI-only redraw reuses the existing app texture. */
+    if (on && !tex && E2.px && (up->tw == 0 || up->uploaded_seq != E2.seq)) {
+        ov_upload(gl, up, E2.px, E2.pw, E2.ph);
+        up->uploaded_seq = E2.seq;
+    }
     pthread_mutex_unlock(&E2.lk);
     if (!on) return;
-    void (*viewport)(int32_t, int32_t, int32_t, int32_t) = gl_fn("glViewport");
-    void (*useProgram)(uint32_t) = gl_fn("glUseProgram");
-    void (*disable)(uint32_t) = gl_fn("glDisable");
-    void (*bindTex)(uint32_t, uint32_t) = gl_fn("glBindTexture");
-    void (*bindBuf)(uint32_t, uint32_t) = gl_fn("glBindBuffer");
-    void (*attrPtr)(uint32_t, int32_t, uint32_t, uint8_t, int32_t, const void *) = gl_fn("glVertexAttribPointer");
-    void (*enableAttr)(uint32_t) = gl_fn("glEnableVertexAttribArray");
-    void (*draw)(uint32_t, int32_t, int32_t) = gl_fn("glDrawArrays");
-    void (*activeTex)(uint32_t) = gl_fn("glActiveTexture");
-    viewport(x, vh - y - h, w, h);
-    disable(0x0B71); disable(0x0B44); disable(0x0C11); disable(0x0B90); disable(0x0BE2);
-    useProgram(o->prog);
-    activeTex(0x84C0);
-    bindTex(0x0DE1, tex ? tex : up->tex);
-    bindBuf(0x8892, o->vbo);
-    attrPtr(0, 2, 0x1406, 0, 0, NULL);
-    enableAttr(0);
-    draw(0x0005, 0, 4);
-    viewport(0, 0, vw, vh);
+    gl->viewport(x, vh - y - h, w, h);
+    gl->disable(0x0B71); gl->disable(0x0B44); gl->disable(0x0C11); gl->disable(0x0B90); gl->disable(0x0BE2);
+    gl->useProgram(o->prog);
+    gl->activeTex(0x84C0);
+    gl->bindTex(0x0DE1, tex ? tex : up->tex);
+    gl->bindBuf(0x8892, o->vbo);
+    gl->attrPtr(0, 2, 0x1406, 0, 0, NULL);
+    gl->enableAttr(0);
+    gl->draw(0x0005, 0, 4);
+    gl->viewport(0, 0, vw, vh);
 }
 /* For EGL: whether this runtime's compositor holds the screen, and an app's own EGL window's frame for it (NULL: no longer shown) */
 bool tl_javaapp_compositing(void) { pthread_mutex_lock(&E2.lk); bool r = E2.ready; pthread_mutex_unlock(&E2.lk); return r; }
@@ -989,6 +1007,7 @@ static void *gl_main(void *arg)
     if (!ui || !surf || !makeCurrent(dpy, surf, surf, ui)) { tl_log_line("javaapp: no GL context"); return NULL; }
     if (swapInterval) swapInterval(dpy, 1);
     overlay ov = { 0 }, appov = { 0 }, appup = { 0 };
+    const overlay_gl gl = ov_functions();
     ov_init(&ov);
     ov_init_flip(&appov, true);
     ov_init_flip(&appup, true);
@@ -1053,10 +1072,9 @@ static void *gl_main(void *arg)
         const uint8_t *px; int fw, fh; bool any;
         bool fresh = tl_ui_frame_take(&px, &fw, &fh, &any);
         if (fresh) {
-            makeCurrent(dpy, surf, surf, ui);
-            if (any) ov_upload(&ov, px, fw, fh);
+            if (app) makeCurrent(dpy, surf, surf, ui);
+            if (any) ov_upload(&gl, &ov, px, fw, fh);
             else ov.tw = ov.th = 0;
-            tl_ui_frame_done();
         }
         if (app) {
             makeCurrent(dpy, surf, surf, app);
@@ -1073,7 +1091,8 @@ static void *gl_main(void *arg)
                 draw.z = true;
             }
             /* a new frame of views needs the scene under it again: what was swapped is gone */
-            if (draw.z || fresh || atomic_exchange(&A.render_requested, false)) {
+            bool requested = atomic_exchange(&A.render_requested, false);
+            if (draw.z || fresh || requested) {
                 tl_jni_call(A.gl_renderer, "onDrawFrame", "(Ljavax/microedition/khronos/opengles/GL10;)V", p1);
                 if (tl_jni_pending()) log_pending("onDrawFrame");
                 drew = true;
@@ -1083,10 +1102,10 @@ static void *gl_main(void *arg)
         bool app_fresh = q != app_seq;
         app_seq = q;
         if (drew || fresh || app_fresh) {
-            makeCurrent(dpy, surf, surf, ui);
+            if (app) makeCurrent(dpy, surf, surf, ui);
             if (!app) { clearColor(0, 0, 0, tl_web_any_visible() && !app_frame_on() ? 0 : 1); clear(0x4000); }     /* web views show through from under the screen */
-            if (!app) app_frame_draw(&appov, &appup, A.cfg.width, A.cfg.height);
-            if (tl_ui_has_frame()) ov_draw(&ov, A.cfg.width, A.cfg.height);
+            if (!app) app_frame_draw(&gl, &appov, &appup, A.cfg.width, A.cfg.height);
+            if (ov.tw > 0 && ov.th > 0) ov_draw(&gl, &ov, A.cfg.width, A.cfg.height);
             swapBuffers(dpy, surf);
             atomic_fetch_add(&A.frames, 1);
         }

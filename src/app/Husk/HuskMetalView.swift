@@ -12,9 +12,20 @@ final class HuskMetalView: MTKView {
     private let log = Logger(subsystem: "com.husk.app", category: "display")
     private var commandQueue: MTLCommandQueue?
     private var pipelineState: MTLRenderPipelineState?
-    private var texture: MTLTexture?
-    private var textureGeneration: UInt64 = .max
-    private var lastSequence: UInt64 = .max
+    // A page flip changes the surface generation even when its dimensions
+    // are identical. Reuse bounded storage once the GPU has finished reading.
+    private final class Upload {
+        let available = DispatchSemaphore(value: 1)
+        var texture: MTLTexture?
+    }
+    private let uploads = (0..<3).map { _ in Upload() }
+    private var presented: (generation: UInt64, sequence: UInt64)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        presented = nil
+        isPaused = window == nil
+    }
 
     /// Guest surface size, for mapping touches back into guest coordinates.
     private var guestWidth: Int32 = 0
@@ -25,7 +36,7 @@ final class HuskMetalView: MTKView {
         super.init(frame: .zero, device: dev)
         self.commandQueue = dev?.makeCommandQueue()
         self.colorPixelFormat = .bgra8Unorm
-        self.framebufferOnly = false
+        self.framebufferOnly = true
         self.isPaused = false
         self.enableSetNeedsDisplay = false
         self.preferredFramesPerSecond = 60
@@ -95,53 +106,44 @@ final class HuskMetalView: MTKView {
 }
 
 extension HuskMetalView: MTKViewDelegate {
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        presented = nil
+    }
 
     func draw(in view: MTKView) {
-        guard let device,
-              let commandQueue,
-              let drawable = currentDrawable,
-              let pass = currentRenderPassDescriptor else { return }
-
-        let seq = husk_display_sequence()
-
-        // No need to poke QEMU for a redraw here: register_displaychangelistener()
-        // calls gui_setup_refresh(), which drives dpy_refresh on QEMU's own timer
-        // for any listener that provides one. Calling husk_display_request_update()
-        // per frame would take the BQL 60 times a second from the UI thread and
-        // contend with the emulator for nothing.
+        guard let device, let commandQueue, let pipeline = pipelineState else { return }
         var info = HuskFrameInfo()
         guard husk_display_lock_frame(&info) else { return }
-
-        if info.generation != textureGeneration || texture == nil {
+        // Test both counters under the same lock. Idle frames need neither
+        // a drawable nor a command buffer, even at a 60 Hz refresh rate.
+        guard presented?.generation != info.generation || presented?.sequence != info.sequence,
+              let pixels = info.pixels,
+              let upload = uploads.first(where: { $0.available.wait(timeout: .now()) == .success }) else {
+            husk_display_unlock_frame()
+            return
+        }
+        let width = Int(info.width), height = Int(info.height)
+        if upload.texture?.width != width || upload.texture?.height != height {
             let desc = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .bgra8Unorm,
-                width: Int(info.width),
-                height: Int(info.height),
-                mipmapped: false)
-            desc.usage = [.shaderRead]
-            texture = device.makeTexture(descriptor: desc)
-            textureGeneration = info.generation
-            guestWidth = info.width
-            guestHeight = info.height
-            lastSequence = .max
-            log.info("guest surface \(info.width)x\(info.height) stride=\(info.stride) bpp=\(info.bpp)")
+                pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+            desc.usage = .shaderRead
+            upload.texture = device.makeTexture(descriptor: desc)
         }
-
-        if seq != lastSequence, let texture, let pixels = info.pixels {
-            texture.replace(
-                region: MTLRegionMake2D(0, 0, Int(info.width), Int(info.height)),
-                mipmapLevel: 0,
-                withBytes: pixels,
-                bytesPerRow: Int(info.stride))
-            lastSequence = seq
-        }
+        upload.texture?.replace(region: MTLRegionMake2D(0, 0, width, height),
+                                mipmapLevel: 0, withBytes: pixels, bytesPerRow: Int(info.stride))
         husk_display_unlock_frame()
 
-        guard let texture,
-              let pipeline = pipelineState,
+        guard let texture = upload.texture, let drawable = currentDrawable,
+              let pass = currentRenderPassDescriptor,
               let buffer = commandQueue.makeCommandBuffer(),
-              let enc = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+              let enc = buffer.makeRenderCommandEncoder(descriptor: pass) else {
+            upload.available.signal()
+            return
+        }
+        buffer.addCompletedHandler { [available = upload.available] _ in available.signal() }
+        guestWidth = info.width
+        guestHeight = info.height
+        presented = (info.generation, info.sequence)
 
         // Letterbox: shrink the fullscreen quad on whichever axis has slack so the
         // guest keeps its aspect ratio.
