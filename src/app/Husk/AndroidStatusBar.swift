@@ -55,7 +55,7 @@ struct AndroidStatusBar: View {
     // MARK: Android 16
 
     /// The clock on the left, the connection and a horizontal battery with its level written in it on the right,
-    /// in Google Sans's place the rounded face, with the bar's items kept clear of the notch at the sides.
+    /// with the bar's items kept clear of the notch at the sides.
     private func expressive(_ now: Date) -> some View {
         Group {
             if Android13.isOn { android13(now) } else { android16(now) }
@@ -83,7 +83,7 @@ struct AndroidStatusBar: View {
         let fg = ink
         return HStack(spacing: 6) {
             Text(seconds ? now.formatted(.dateTime.hour().minute().second()) : time(now))
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .font(.system(size: 15, weight: .semibold))
                 .monospacedDigit()
                 .opacity(hidesClock ? 0 : 1)
             if !hidesClock { ScreenRecordChip() }
@@ -96,7 +96,7 @@ struct AndroidStatusBar: View {
             connection(fg, size: 13)
             Android16Battery(level: status.level, charging: status.charging)
             if percent {
-                Text("\(Int((status.level * 100).rounded()))%").font(.system(size: 14, weight: .semibold, design: .rounded))
+                Text("\(Int((status.level * 100).rounded()))%").font(.system(size: 14, weight: .semibold))
             }
         }
         .foregroundStyle(fg)

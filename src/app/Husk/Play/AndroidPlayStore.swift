@@ -99,7 +99,7 @@ private struct PlayAvatar: View {
             .overlay {
                 if s?.isAnonymous == false, let c = s?.email.first {
                     Text(String(c).uppercased())
-                        .font(.system(size: size * 0.45, weight: .medium, design: .rounded))
+                        .font(.system(size: size * 0.45, weight: .medium))
                         .foregroundStyle(Color(uiColor: PlayColors.onGreen))
                 } else {
                     Image(systemName: "person.fill")
@@ -159,7 +159,7 @@ private struct PlayNavigationBar: View {
                         }
                         .frame(height: 32)
                         Text(t.rawValue)
-                            .font(.system(size: 12, weight: selected ? .bold : .medium, design: .rounded))
+                            .font(.system(size: 12, weight: selected ? .bold : .medium))
                             .foregroundStyle(Color(uiColor: selected ? Material3.onSurface : Material3.onSurfaceVariant))
                     }
                     .frame(maxWidth: .infinity)
@@ -228,7 +228,7 @@ private struct PlayHomePage: View {
             Button { openSearch("") } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium))
-                    Text("Search apps & games").font(.system(size: 16, design: .rounded))
+                    Text("Search apps & games").font(.system(size: 16))
                     Spacer()
                     Image(systemName: "mic.fill").font(.system(size: 17))
                 }
@@ -253,7 +253,7 @@ private struct PlayHomePage: View {
                     Button { withAnimation(.snappy) { chip = c } } label: {
                         HStack(spacing: 6) {
                             if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
-                            Text(c).font(.system(size: 14, weight: .medium, design: .rounded))
+                            Text(c).font(.system(size: 14, weight: .medium))
                         }
                         .padding(.horizontal, 14)
                         .frame(height: 32)
@@ -273,7 +273,7 @@ private struct PlayHomePage: View {
         VStack(spacing: 12) {
             ProgressView()
             Text(manager.sectionsLoading ? "Loading Google Play…" : "Nothing to show. Pull down to try again.")
-                .font(.system(size: 14, design: .rounded))
+                .font(.system(size: 14))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
         }
         .frame(maxWidth: .infinity)
@@ -293,7 +293,7 @@ private struct PlayHomePage: View {
         let paid = items.filter { !$0.isFree }
         if paid.isEmpty {
             Text("Premium games you can buy once and play without ads appear here.")
-                .font(.system(size: 14, design: .rounded))
+                .font(.system(size: 14))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 .padding(16)
             carouselSection("Free to play", Array(items.prefix(8)))
@@ -315,9 +315,9 @@ private struct PlayHomePage: View {
             HStack(spacing: 12) {
                 PlayIcon(url: app.iconURL, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(app.title).font(.system(size: 15, weight: .medium, design: .rounded)).lineLimit(1)
+                    Text(app.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
-                    Text(app.developer).font(.system(size: 13, design: .rounded)).lineLimit(1)
+                    Text(app.developer).font(.system(size: 13)).lineLimit(1)
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
                 Spacer()
@@ -330,7 +330,7 @@ private struct PlayHomePage: View {
 
     private func sectionHeader(_ title: String) -> some View {
         HStack {
-            Text(title).font(.system(size: 18, weight: .medium, design: .rounded))
+            Text(title).font(.system(size: 18, weight: .medium))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
             Spacer()
             Image(systemName: "arrow.right").font(.system(size: 16, weight: .medium))
@@ -350,11 +350,11 @@ private struct PlayHomePage: View {
                         NavigationLink(value: app) {
                             VStack(alignment: .leading, spacing: 6) {
                                 PlayIcon(url: app.iconURL, size: 96)
-                                Text(app.title).font(.system(size: 13, design: .rounded)).lineLimit(2)
+                                Text(app.title).font(.system(size: 13)).lineLimit(2)
                                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                                     .frame(width: 96, alignment: .leading)
                                 if app.rating > 0 {
-                                    Text(String(format: "%.1f ★", app.rating)).font(.system(size: 12, design: .rounded))
+                                    Text(String(format: "%.1f ★", app.rating)).font(.system(size: 12))
                                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                 }
                             }
@@ -405,19 +405,19 @@ private struct PlayAppRow: View {
     var body: some View {
         HStack(spacing: 14) {
             if let rank {
-                Text("\(rank)").font(.system(size: 15, weight: .medium, design: .rounded))
+                Text("\(rank)").font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     .frame(width: 22)
             }
             PlayIcon(url: app.iconURL, size: 56)
             VStack(alignment: .leading, spacing: 2) {
-                Text(app.title).font(.system(size: 15, weight: .medium, design: .rounded)).lineLimit(1)
+                Text(app.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
-                Text(app.developer.isEmpty ? app.id : app.developer).font(.system(size: 13, design: .rounded)).lineLimit(1)
+                Text(app.developer.isEmpty ? app.id : app.developer).font(.system(size: 13)).lineLimit(1)
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 let line = ratingLine(app)
                 if !line.isEmpty {
-                    Text(line).font(.system(size: 12, design: .rounded))
+                    Text(line).font(.system(size: 12))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
             }
@@ -441,7 +441,7 @@ private struct PlayInstallButton: View {
             VStack(alignment: .leading, spacing: 6) {
                 ProgressView(value: progress ?? 0.05).tint(Color(uiColor: PlayColors.green))
                 if !compact {
-                    Text("Downloading… \(Int((progress ?? 0) * 100))%").font(.system(size: 13, design: .rounded))
+                    Text("Downloading… \(Int((progress ?? 0) * 100))%").font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
             }
@@ -456,7 +456,7 @@ private struct PlayInstallButton: View {
 
     private func label(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: compact ? 14 : 15, weight: .medium, design: .rounded))
+            .font(.system(size: compact ? 14 : 15, weight: .medium))
             .foregroundStyle(Color(uiColor: PlayColors.onGreen))
             .padding(.horizontal, compact ? 18 : 0)
             .frame(maxWidth: compact ? nil : .infinity)
@@ -493,12 +493,12 @@ private struct PlayAppPage: View {
                     HStack(alignment: .top, spacing: 16) {
                         PlayIcon(url: app.iconURL, size: 72)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(app.title).font(.system(size: 22, weight: .medium, design: .rounded))
+                            Text(app.title).font(.system(size: 22, weight: .medium))
                                 .foregroundStyle(Color(uiColor: Material3.onSurface)).lineLimit(2)
-                            Text(app.developer).font(.system(size: 15, weight: .medium, design: .rounded))
+                            Text(app.developer).font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(Color(uiColor: PlayColors.green)).lineLimit(1)
                             if !app.isFree {
-                                Text(app.formattedPrice).font(.system(size: 13, design: .rounded))
+                                Text(app.formattedPrice).font(.system(size: 13))
                                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                             }
                         }
@@ -522,7 +522,7 @@ private struct PlayAppPage: View {
                     if !app.summary.isEmpty {
                         Button { withAnimation(.snappy) { aboutOpen.toggle() } } label: {
                             HStack {
-                                Text("About this app").font(.system(size: 18, weight: .medium, design: .rounded))
+                                Text("About this app").font(.system(size: 18, weight: .medium))
                                 Spacer()
                                 Image(systemName: aboutOpen ? "chevron.up" : "arrow.right").font(.system(size: 16, weight: .medium))
                             }
@@ -530,19 +530,19 @@ private struct PlayAppPage: View {
                         }
                         .buttonStyle(.plain)
                         Text(app.summary)
-                            .font(.system(size: 15, design: .rounded))
+                            .font(.system(size: 15))
                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                             .lineLimit(aboutOpen ? nil : 4)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("App info").font(.system(size: 18, weight: .medium, design: .rounded))
+                        Text("App info").font(.system(size: 18, weight: .medium))
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                         info("Package", app.id)
                         if !app.versionString.isEmpty { info("Version", app.versionString) }
                         if !app.downloads.isEmpty { info("Downloads", app.downloads) }
                     }
                     Text("Runs on HuskPatch's translation layer when it has 64-bit (arm64-v8a) code and an engine HuskPatch drives; otherwise in Emulation.")
-                        .font(.system(size: 12, design: .rounded))
+                        .font(.system(size: 12))
                         .foregroundStyle(Color(uiColor: Material3.outline))
                 }
                 .padding(.horizontal, 20)
@@ -571,9 +571,9 @@ private struct PlayAppPage: View {
 
     private func metric(_ value: String, _ title: String) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1)
+            Text(value).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
-            Text(title).font(.system(size: 12, design: .rounded))
+            Text(title).font(.system(size: 12))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
         }
         .frame(maxWidth: .infinity)
@@ -585,7 +585,7 @@ private struct PlayAppPage: View {
             Spacer()
             Text(v).foregroundStyle(Color(uiColor: Material3.onSurface)).lineLimit(1).truncationMode(.middle)
         }
-        .font(.system(size: 14, design: .rounded))
+        .font(.system(size: 14))
     }
 }
 
@@ -604,14 +604,14 @@ private struct PlaySearchPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 4) {
                     if searched.isEmpty || query.isEmpty {
-                        Text("Popular searches").font(.system(size: 16, weight: .medium, design: .rounded))
+                        Text("Popular searches").font(.system(size: 16, weight: .medium))
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                             .padding(.vertical, 8)
                         ForEach(suggestions, id: \.self) { s in
                             Button { query = s } label: {
                                 HStack(spacing: 16) {
                                     Image(systemName: "chart.line.uptrend.xyaxis")
-                                    Text(s).font(.system(size: 16, design: .rounded))
+                                    Text(s).font(.system(size: 16))
                                     Spacer()
                                     Image(systemName: "arrow.up.left")
                                 }
@@ -625,7 +625,7 @@ private struct PlaySearchPage: View {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                     } else if manager.searchResults.isEmpty {
                         Text("No results for \u{201C}\(searched)\u{201D}")
-                            .font(.system(size: 15, design: .rounded))
+                            .font(.system(size: 15))
                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                             .frame(maxWidth: .infinity)
                             .padding(.top, 60)
@@ -666,11 +666,11 @@ private struct PlayYouPage: View {
                 VStack(spacing: 10) {
                     PlayAvatar(size: 72)
                     Text(manager.session?.isAnonymous == true ? "Guest account" : (manager.session?.email ?? ""))
-                        .font(.system(size: 20, design: .rounded))
+                        .font(.system(size: 20))
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                     if manager.session?.isAnonymous == true {
                         Text("An anonymous account from Aurora Store's dispenser")
-                            .font(.system(size: 13, design: .rounded))
+                            .font(.system(size: 13))
                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     }
                 }
@@ -686,13 +686,13 @@ private struct PlayYouPage: View {
                             HStack(spacing: 16) {
                                 AppIcon(path: app.iconPath, size: 40).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(app.label).font(.system(size: 16, design: .rounded)).lineLimit(1)
+                                    Text(app.label).font(.system(size: 16)).lineLimit(1)
                                         .foregroundStyle(Color(uiColor: Material3.onSurface))
-                                    Text(app.packageName ?? app.id).font(.system(size: 12, design: .rounded)).lineLimit(1)
+                                    Text(app.packageName ?? app.id).font(.system(size: 12)).lineLimit(1)
                                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                 }
                                 Spacer()
-                                Text("Open").font(.system(size: 14, weight: .medium, design: .rounded))
+                                Text("Open").font(.system(size: 14, weight: .medium))
                                     .foregroundStyle(Color(uiColor: PlayColors.green))
                             }
                             .padding(.horizontal, 16)
@@ -733,10 +733,10 @@ private struct PlaySignInPage: View {
         VStack(spacing: 18) {
             Spacer()
             GooglePlayLogo().frame(width: 64, height: 70)
-            Text("Google Play").font(.system(size: 28, design: .rounded))
+            Text("Google Play").font(.system(size: 28))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
             Text("Sign in to find the latest Android apps and games, or browse with a guest account.")
-                .font(.system(size: 15, design: .rounded))
+                .font(.system(size: 15))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 40)
@@ -746,13 +746,13 @@ private struct PlaySignInPage: View {
             } else {
                 VStack(spacing: 10) {
                     Button { showSignIn = true } label: {
-                        Text("Sign in").font(.system(size: 16, weight: .medium, design: .rounded))
+                        Text("Sign in").font(.system(size: 16, weight: .medium))
                             .foregroundStyle(Color(uiColor: PlayColors.onGreen))
                             .frame(maxWidth: .infinity).frame(height: 48)
                             .background(Color(uiColor: PlayColors.green), in: Capsule())
                     }
                     Button { Task { await manager.signInAsGuest() } } label: {
-                        Text("Use a guest account").font(.system(size: 16, weight: .medium, design: .rounded))
+                        Text("Use a guest account").font(.system(size: 16, weight: .medium))
                             .foregroundStyle(Color(uiColor: Material3.onPrimaryContainer))
                             .frame(maxWidth: .infinity).frame(height: 48)
                             .background(Color(uiColor: PlayColors.greenContainer), in: Capsule())

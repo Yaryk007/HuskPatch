@@ -152,7 +152,7 @@ struct AndroidCameraApp: View {
                 VStack(spacing: 16) {
                     Image(systemName: "camera.fill").font(.system(size: 40)).foregroundStyle(.white.opacity(0.7))
                     Text("Camera needs permission. Allow HuskPatch to use the camera in iOS Settings.")
-                        .font(.system(size: 15, design: .rounded)).foregroundStyle(.white.opacity(0.8))
+                        .font(.system(size: 15)).foregroundStyle(.white.opacity(0.8))
                         .multilineTextAlignment(.center).padding(.horizontal, 32)
                     Button("Open iOS Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                         .buttonStyle(.expressive(.filled))
@@ -192,7 +192,7 @@ struct AndroidCameraApp: View {
                 Image(systemName: camera.flash == .off ? "bolt.slash" : camera.flash == .on ? "bolt.fill" : "bolt.badge.automatic")
             }
             Button { grid.toggle() } label: { Image(systemName: grid ? "squareshape.split.3x3" : "square") }
-            Text(String(format: "%.1fx", camera.zoom)).font(.system(size: 14, weight: .semibold, design: .rounded))
+            Text(String(format: "%.1fx", camera.zoom)).font(.system(size: 14, weight: .semibold))
         }
         .font(.system(size: 19, weight: .medium))
         .foregroundStyle(.white)
@@ -240,7 +240,7 @@ struct AndroidCameraApp: View {
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: URL(string: code)?.scheme != nil ? "link" : "doc.on.doc")
-                            Text(code).lineLimit(2).font(.system(size: 15, design: .rounded))
+                            Text(code).lineLimit(2).font(.system(size: 15))
                         }
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                         .padding(16)
@@ -266,7 +266,7 @@ struct AndroidCameraApp: View {
                 ForEach(AndroidCamera.Mode.allCases, id: \.self) { m in
                     Button { withAnimation(.snappy) { camera.mode = m } } label: {
                         Text(m.rawValue)
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(camera.mode == m ? Color(uiColor: Material3.onPrimaryContainer) : .white)
                             .padding(.horizontal, 16).padding(.vertical, 8)
                             .background(camera.mode == m ? Color(uiColor: Material3.primaryContainer) : .clear, in: Capsule())

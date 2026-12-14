@@ -5,9 +5,9 @@
  *
  * Video: MediaCodec takes Annex-B access units (start codes, parameter sets in band or as csd-0/csd-1); VideoToolbox takes
  * length-prefixed NAL units under a format description built from the parameter sets. Each queued access unit is converted and
- * decoded synchronously; decoded frames (32BGRA pixel buffers) come out in decode order, so they wait in a small buffer sorted by
+ * decoded synchronously; decoded frames come out in decode order, so they wait in a small buffer sorted by
  * presentation time and leave it in display order, as MediaCodec hands them out. The Java side draws a frame into a Bitmap
- * (renderFrame) and the Bitmap into the app's Surface.
+ * (renderFrame) for Surface output or reads its YUV planes for Image output.
  *
  * Audio: one compressed packet per queued buffer (as MediaCodec is fed), decoded to interleaved 16-bit PCM.
  */
@@ -51,7 +51,7 @@ typedef struct codec {
     bool trace;
     /* video */
     blob vps, sps, pps;
-    bool params_changed;
+    bool params_changed, image_output;
     CMVideoFormatDescriptionRef fmt;
     VTDecompressionSessionRef vt;
     frame *sorted; int nsorted;                     /* decoded, by presentation time */
@@ -127,7 +127,7 @@ static bool session_make(codec *c)
     c->width = (int)dims.width; c->height = (int)dims.height;
     if (c->vt && VTDecompressionSessionCanAcceptFormatDescription(c->vt, c->fmt)) return true;
     session_drop(c);
-    int fmt = kCVPixelFormatType_32BGRA;
+    int fmt = c->image_output ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA;
     CFNumberRef n = CFNumberCreate(NULL, kCFNumberIntType, &fmt);
     const void *k[] = { kCVPixelBufferPixelFormatTypeKey }, *v[] = { n };
     CFDictionaryRef dest = CFDictionaryCreate(NULL, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -334,14 +334,15 @@ NAT(M_create)
     *ret = J((int64_t)(uintptr_t)c);
     return true;
 }
-/* configure(h, width, height, rate, channels, csd0, csd1, csd2): codec-specific data as the format carries it */
+/* configure: codec-specific data as the format carries it */
 NAT(M_configure)
 {
     (void)self;
     codec *c = C;
-    jobj *csd[3] = { a[5].l, a[6].l, a[7].l };
+    jobj *csd[3] = { a[6].l, a[7].l, a[8].l };
     if (c->kind == K_AVC || c->kind == K_HEVC) {
         c->width = a[1].i; c->height = a[2].i;
+        c->image_output = a[5].z;
         for (int i = 0; i < 3; i++) if (csd[i]) { nal_walk w = { c, NULL, 0, 0 }; each_nal(csd[i]->arr.data, csd[i]->arr.len, take_nal, &w); free(w.out); }
         if (c->params_changed) { c->params_changed = false; session_make(c); }
         *ret = Z(true);
@@ -350,21 +351,51 @@ NAT(M_configure)
     }
     return true;
 }
-/* decode(h, data, len, ptsUs, flags): one access unit or packet; csd (BUFFER_FLAG_CODEC_CONFIG) goes through here too */
+static uint8_t *media_buffer(jobj *buffer, size_t offset, size_t bytes)
+{
+    if (!buffer || dvm_object_class(buffer) != dvm_class_named("java/nio/DirectByteBuffer")) return NULL;
+    dvm_class *base = dvm_class_of(dvm_class_named("java/nio/Buffer"));
+    dvm_field *address = base ? dvm_find_field(base, "address", false) : NULL;
+    dvm_field *capacity = base ? dvm_find_field(base, "capacity", false) : NULL;
+    if (!address || !capacity) return NULL;
+    jvalue *slots = dvm_slots(buffer);
+    uint8_t *data = (uint8_t *)(uintptr_t)slots[address->slot].j;
+    int32_t available = slots[capacity->slot].i;
+    if (!data || available <= 0 || offset > (size_t)available || bytes > (size_t)available - offset) return NULL;
+    return data + offset;
+}
+
+/* Decoding is synchronous. Borrow the active region of the codec's input slot. */
 NAT(M_decode)
 {
     (void)self;
     codec *c = C;
-    jobj *b = a[1].l;
-    size_t n = b ? (size_t)a[2].i : 0;
-    if (b && n > b->arr.len) n = b->arr.len;
-    const uint8_t *d = b ? b->arr.data : NULL;
-    if (c->kind == K_AVC || c->kind == K_HEVC) video_decode(c, d, n, a[3].j, a[4].i);
-    else if (a[4].i & 2) audio_open(c, d, n, c->rate, c->channels);           /* codec config: an AudioSpecificConfig */
-    else audio_decode(c, d, n, a[3].j);
+    int offset = a[2].i, length = a[3].i;
+    *ret = I(-1);
+    if (!c || offset < 0 || length < 0) return true;
+    const uint8_t *d = length ? media_buffer(a[1].l, offset, length) : NULL;
+    if (length && !d) return true;
+    if (c->kind == K_AVC || c->kind == K_HEVC) video_decode(c, d, length, a[4].j, a[5].i);
+    else if (a[5].i & 2) audio_open(c, d, length, c->rate, c->channels);
+    else audio_decode(c, d, length, a[4].j);
     *ret = I(0);
     return true;
 }
+typedef struct { size_t x, y, width, height; } frame_rect;
+
+static frame_rect frame_bounds(CVPixelBufferRef pb)
+{
+    size_t width = CVPixelBufferGetWidth(pb), height = CVPixelBufferGetHeight(pb);
+    CGRect clean = CVImageBufferGetCleanRect(pb);
+    if (clean.origin.x >= 0 && clean.origin.y >= 0 &&
+        clean.size.width >= 1 && clean.size.height >= 1 &&
+        clean.origin.x + clean.size.width <= width &&
+        clean.origin.y + clean.size.height <= height) {
+        return (frame_rect){ clean.origin.x, clean.origin.y, clean.size.width, clean.size.height };
+    }
+    return (frame_rect){ 0, 0, width, height };
+}
+
 /* nextFrame(h, info) -> a frame handle (0: none yet); info = { ptsUs, width, height } */
 NAT(M_nextFrame)
 {
@@ -377,10 +408,8 @@ NAT(M_nextFrame)
     if (!f) { *ret = J(0); return true; }
     int64_t *info = a[1].l ? (int64_t *)((jobj *)a[1].l)->arr.data : NULL;
     if (info) {
-        CGRect r = CVImageBufferGetCleanRect(f->pb);
-        int w = (int)r.size.width, h = (int)r.size.height;
-        if (w <= 0 || h <= 0) { w = (int)CVPixelBufferGetWidth(f->pb); h = (int)CVPixelBufferGetHeight(f->pb); }
-        info[0] = f->pts; info[1] = w; info[2] = h;
+        frame_rect r = frame_bounds(f->pb);
+        info[0] = f->pts; info[1] = r.width; info[2] = r.height;
     }
     *ret = J((int64_t)(uintptr_t)f);
     return true;
@@ -411,17 +440,18 @@ NAT(M_renderFrame)
     frame *f = (frame *)(uintptr_t)a[0].j;
     tl_abitmap_info bi; void *px = NULL;
     if (!f || !a[1].l || tl_AndroidBitmap_getInfo(NULL, a[1].l, &bi) || tl_AndroidBitmap_lockPixels(NULL, a[1].l, &px) || !px) { *ret = Z(false); return true; }
-    CVPixelBufferLockBaseAddress(f->pb, kCVPixelBufferLock_ReadOnly);
+    if (CVPixelBufferLockBaseAddress(f->pb, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+        *ret = Z(false);
+        return true;
+    }
     uint8_t *base = CVPixelBufferGetBaseAddress(f->pb);
     size_t stride = CVPixelBufferGetBytesPerRow(f->pb);
-    CGRect r = CVImageBufferGetCleanRect(f->pb);
-    size_t x0 = (size_t)r.origin.x, y0 = (size_t)r.origin.y;
-    size_t w = bi.width, h = bi.height;
-    if (w > CVPixelBufferGetWidth(f->pb) - x0) w = CVPixelBufferGetWidth(f->pb) - x0;
-    if (h > CVPixelBufferGetHeight(f->pb) - y0) h = CVPixelBufferGetHeight(f->pb) - y0;
+    frame_rect r = frame_bounds(f->pb);
+    size_t w = bi.width < r.width ? bi.width : r.width;
+    size_t h = bi.height < r.height ? bi.height : r.height;
     bool ok = false;
     if (base) {
-        vImage_Buffer s = { base + y0 * stride + x0 * 4, h, w, stride }, d = { px, h, w, bi.stride };
+        vImage_Buffer s = { base + r.y * stride + r.x * 4, h, w, stride }, d = { px, h, w, bi.stride };
         const uint8_t map[4] = { 2, 1, 0, 3 };                     /* BGRA -> RGBA */
         ok = vImagePermuteChannels_ARGB8888(&s, &d, map, kvImageNoFlags) == kvImageNoError;
     }
@@ -429,6 +459,63 @@ NAT(M_renderFrame)
     *ret = Z(ok);
     return true;
 }
+
+static bool copy_nv12(CVPixelBufferRef pb, frame_rect r, uint8_t *dst)
+{
+    size_t chroma_width = (r.width + 1) / 2, chroma_height = (r.height + 1) / 2;
+    size_t chroma_x = r.x / 2, chroma_y = r.y / 2;
+    size_t y_stride = CVPixelBufferGetBytesPerRowOfPlane(pb, 0);
+    size_t uv_stride = CVPixelBufferGetBytesPerRowOfPlane(pb, 1);
+    const uint8_t *y = CVPixelBufferGetBaseAddressOfPlane(pb, 0);
+    const uint8_t *uv = CVPixelBufferGetBaseAddressOfPlane(pb, 1);
+    if (!y || !uv || r.x + r.width > y_stride || 2 * (chroma_x + chroma_width) > uv_stride ||
+        r.y + r.height > CVPixelBufferGetHeightOfPlane(pb, 0) ||
+        chroma_y + chroma_height > CVPixelBufferGetHeightOfPlane(pb, 1)) return false;
+
+    y += r.y * y_stride + r.x;
+    for (size_t row = 0; row < r.height; row++) {
+        memcpy(dst + row * r.width, y + row * y_stride, r.width);
+    }
+
+    uv += chroma_y * uv_stride + chroma_x * 2;
+    uint8_t *restrict u = dst + r.width * r.height;
+    uint8_t *restrict v = u + chroma_width * chroma_height;
+    for (size_t row = 0; row < chroma_height; row++) {
+        const uint8_t *src = uv + row * uv_stride;
+        size_t offset = row * chroma_width;
+        for (size_t col = 0; col < chroma_width; col++) {
+            u[offset + col] = src[col * 2];
+            v[offset + col] = src[col * 2 + 1];
+        }
+    }
+    return true;
+}
+
+NAT(M_copyImage)
+{
+    (void)self;
+    frame *f = (frame *)(uintptr_t)a[0].j;
+    *ret = Z(false);
+    if (!f || a[2].i <= 0 || a[3].i <= 0) return true;
+    size_t width = a[2].i, height = a[3].i;
+    size_t bytes = width * height + 2 * ((width + 1) / 2) * ((height + 1) / 2);
+    uint8_t *dst = media_buffer(a[1].l, 0, bytes);
+    if (!dst) return true;
+
+    CVPixelBufferRef pb = f->pb;
+    frame_rect r = frame_bounds(pb);
+    OSType format = CVPixelBufferGetPixelFormatType(pb);
+    if (r.width != width || r.height != height ||
+        (format != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange &&
+         format != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) ||
+        CVPixelBufferGetPlaneCount(pb) != 2 ||
+        CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return true;
+
+    *ret = Z(copy_nv12(pb, r, dst));
+    CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+    return true;
+}
+
 NAT(M_freeFrame) { (void)self; (void)ret; frame *f = (frame *)(uintptr_t)a[0].j; if (f) { CVPixelBufferRelease(f->pb); free(f); } return true; }
 static void drop_outputs(codec *c)
 {
@@ -469,11 +556,12 @@ NAT(M_size) { (void)self; codec *c = C; *ret = I(c->width << 16 | (c->height & 0
 static const struct { const char *name, *sig; dvm_native_fn fn; } k_media[] = {
     { "supported", "(Ljava/lang/String;)Z", M_supported },
     { "create", "(Ljava/lang/String;)J", M_create },
-    { "configure", "(JIIII[B[B[B)Z", M_configure },
-    { "decode", "(J[BIJI)I", M_decode },
+    { "configure", "(JIIIIZ[B[B[B)Z", M_configure },
+    { "decode", "(JLjava/nio/ByteBuffer;IIJI)I", M_decode },
     { "nextFrame", "(J[J)J", M_nextFrame },
     { "nextPcm", "(J[J)[B", M_nextPcm },
     { "renderFrame", "(JLandroid/graphics/Bitmap;)Z", M_renderFrame },
+    { "copyImage", "(JLjava/nio/ByteBuffer;II)Z", M_copyImage },
     { "freeFrame", "(J)V", M_freeFrame },
     { "flush", "(J)V", M_flush },
     { "destroy", "(J)V", M_destroy },

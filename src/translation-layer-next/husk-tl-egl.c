@@ -282,6 +282,116 @@ static bool comp_surface(EGLSurface s)
     pthread_mutex_unlock(&g_tex_lock);
     return r;
 }
+bool tl_egl_read_rgba_ordered(void *pixels, int width, int height, bool top_first)
+{
+    if (!E.ready || !a_glReadPixels || !pixels || width <= 0 || height <= 0) return false;
+    EGLSurface surface = a_eglGetCurrentSurface(0x305A /* EGL_READ */);
+    EGLDisplay display = a_eglGetCurrentDisplay();
+    EGLint surface_width = 0, surface_height = 0;
+    if (!surface || !display || !a_eglQuerySurface(display, surface, EGL_WIDTH, &surface_width) ||
+        !a_eglQuerySurface(display, surface, EGL_HEIGHT, &surface_height) ||
+        width > surface_width || height > surface_height) return false;
+    const unsigned char *(*getString)(unsigned) = a_eglGetProcAddress("glGetString");
+    void (*bindBuffer)(unsigned, unsigned) = a_eglGetProcAddress("glBindBuffer");
+    const char *version = getString ? (const char *)getString(0x1F02 /* GL_VERSION */) : NULL;
+    bool es3 = version && strstr(version, "OpenGL ES 3.");
+    const unsigned target = es3 ? 0x8CA8 /* GL_READ_FRAMEBUFFER */ : 0x8D40 /* GL_FRAMEBUFFER */;
+    int fb = 0, pbo = 0;
+    unsigned pack[] = { 0x0D05 /* ALIGNMENT */, 0x0D02 /* ROW_LENGTH */, 0x0D03 /* SKIP_ROWS */, 0x0D04 /* SKIP_PIXELS */ };
+    int saved[4] = {0}, count = es3 ? 4 : 1;
+    a_glGetIntegerv(es3 ? 0x8CAA : 0x8CA6, &fb);
+    if (es3 && bindBuffer) {
+        a_glGetIntegerv(0x88ED /* GL_PIXEL_PACK_BUFFER_BINDING */, &pbo);
+        bindBuffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, 0);
+    }
+    for (int i = 0; i < count; i++) {
+        a_glGetIntegerv(pack[i], &saved[i]);
+        a_glPixelStorei(pack[i], i == 0 ? 1 : 0);
+    }
+    /* A previous guest readback can leave this ANGLE pack state enabled. Always choose our row order explicitly. */
+    const char *extensions = getString ? (const char *)getString(0x1F03 /* GL_EXTENSIONS */) : NULL;
+    bool pack_reverse = extensions && strstr(extensions, "GL_ANGLE_pack_reverse_row_order");
+    int previous_reverse = 0;
+    if (pack_reverse) {
+        a_glGetIntegerv(0x93A4 /* GL_PACK_REVERSE_ROW_ORDER_ANGLE */, &previous_reverse);
+        a_glPixelStorei(0x93A4, top_first);
+    }
+    a_glBindFramebuffer(target, 0);
+    void (*readBuffer)(unsigned) = es3 ? a_eglGetProcAddress("glReadBuffer") : NULL;
+    int previous_read_buffer = 0x0405 /* GL_BACK */;
+    if (readBuffer) {
+        a_glGetIntegerv(0x0C02 /* GL_READ_BUFFER */, &previous_read_buffer);
+        if (previous_read_buffer != 0x0405) readBuffer(0x0405);
+    }
+    a_glReadPixels(0, 0, width, height, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, pixels);
+    if (readBuffer && previous_read_buffer != 0x0405) readBuffer((unsigned)previous_read_buffer);
+    a_glBindFramebuffer(target, (unsigned)fb);
+    if (pack_reverse) a_glPixelStorei(0x93A4, previous_reverse);
+    for (int i = 0; i < count; i++) a_glPixelStorei(pack[i], saved[i]);
+    if (es3 && bindBuffer) bindBuffer(0x88EB, (unsigned)pbo);
+    if (top_first && !pack_reverse) {
+        uint32_t *rgba = pixels;
+        for (int y = 0; y < height / 2; y++) {
+            uint32_t *top = rgba + (size_t)y * width;
+            uint32_t *bottom = rgba + (size_t)(height - 1 - y) * width;
+            for (int x = 0; x < width; x++) {
+                uint32_t pixel = top[x];
+                top[x] = bottom[x];
+                bottom[x] = pixel;
+            }
+        }
+    }
+    return true;
+}
+
+bool tl_egl_read_rgba(void *pixels, int width, int height)
+{
+    return tl_egl_read_rgba_ordered(pixels, width, height, false);
+}
+
+bool tl_egl_upload_rgba(unsigned target, int level, int x, int y, const void *pixels, int width, int height, bool replace)
+{
+    if (!E.ready || !pixels || width <= 0 || height <= 0 || !a_eglGetCurrentContext()) return false;
+    void (*texImage)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *) = a_eglGetProcAddress("glTexImage2D");
+    void (*texSubImage)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *) = a_eglGetProcAddress("glTexSubImage2D");
+    void (*bindBuffer)(unsigned, unsigned) = a_eglGetProcAddress("glBindBuffer");
+    const unsigned char *(*getString)(unsigned) = a_eglGetProcAddress("glGetString");
+    if (replace ? !texImage : !texSubImage) return false;
+    int pbo = 0;
+    unsigned unpack[] = { 0x0CF5, 0x0CF2, 0x0CF3, 0x0CF4 }; /* alignment, row length, skip rows, skip pixels */
+    int saved[4] = {0};
+    const char *version = getString ? (const char *)getString(0x1F02) : NULL;
+    bool es3 = version && strstr(version, "OpenGL ES 3.");
+    int count = es3 ? 4 : 1;
+    if (es3 && bindBuffer) { a_glGetIntegerv(0x88EF, &pbo); bindBuffer(0x88EC, 0); }
+    for (int i = 0; i < count; i++) {
+        a_glGetIntegerv(unpack[i], &saved[i]);
+        a_glPixelStorei(unpack[i], i == 0 ? 1 : 0);
+    }
+    if (replace)
+        texImage(target, level, 0x1908 /* RGBA */, width, height, 0, 0x1908, 0x1401 /* UNSIGNED_BYTE */, pixels);
+    else
+        texSubImage(target, level, x, y, width, height, 0x1908, 0x1401, pixels);
+    for (int i = 0; i < count; i++) a_glPixelStorei(unpack[i], saved[i]);
+    if (es3 && bindBuffer) bindBuffer(0x88EC, (unsigned)pbo);
+    return true;
+}
+
+/* ANGLE/Metal exposes no external texture target. Java apps sample their SurfaceTexture frames as 2D textures. */
+bool tl_egl_update_external_texture(unsigned texture, const void *pixels, int width, int height, bool allocate)
+{
+    if (!E.ready || !texture || !a_eglGetCurrentContext()) return false;
+    void (*bindTexture)(unsigned, unsigned) = a_eglGetProcAddress("glBindTexture");
+    if (!bindTexture) return false;
+    int original = 0;
+    const unsigned target = 0x0DE1 /* GL_TEXTURE_2D */;
+    a_glGetIntegerv(0x8069 /* GL_TEXTURE_BINDING_2D */, &original);
+    if ((unsigned)original != texture) bindTexture(target, texture);
+    bool ok = tl_egl_upload_rgba(target, 0, 0, 0, pixels, width, height, allocate);
+    if ((unsigned)original != texture) bindTexture(target, (unsigned)original);
+    return ok;
+}
+
 /* The current frame of a surface, read back (bottom-up RGBA, in a buffer of this thread's). */
 static const uint8_t *read_back(EGLDisplay d, EGLSurface s, EGLint *pw, EGLint *ph)
 {
@@ -292,14 +402,7 @@ static const uint8_t *read_back(EGLDisplay d, EGLSurface s, EGLint *pw, EGLint *
     size_t need = (size_t)w * h * 4;
     if (need > cap) { free(buf); buf = malloc(need); cap = buf ? need : 0; }
     if (!buf) return NULL;
-    int old_fb = 0, old_pack = 0;
-    a_glGetIntegerv(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &old_fb);
-    a_glGetIntegerv(0x0D05 /* GL_PACK_ALIGNMENT */, &old_pack);
-    a_glBindFramebuffer(0x8CA8 /* GL_READ_FRAMEBUFFER */, 0);
-    a_glPixelStorei(0x0D05, 1);
-    a_glReadPixels(0, 0, w, h, 0x1908 /* GL_RGBA */, 0x1401 /* GL_UNSIGNED_BYTE */, buf);
-    a_glPixelStorei(0x0D05, old_pack);
-    a_glBindFramebuffer(0x8CA8, (unsigned)old_fb);
+    if (!tl_egl_read_rgba(buf, w, h)) return NULL;
     *pw = w; *ph = h;
     return buf;
 }

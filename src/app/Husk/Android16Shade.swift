@@ -90,7 +90,7 @@ struct AndroidShade: View {
                 if let toast {
                     VStack {
                         Spacer()
-                        Text(toast).font(.system(size: 14, design: .rounded))
+                        Text(toast).font(.system(size: 14))
                             .foregroundStyle(Color(uiColor: Material3.inverseOnSurface))
                             .padding(.horizontal, 18).padding(.vertical, 12)
                             .background(Color(uiColor: Material3.inverseSurface), in: Capsule())
@@ -203,9 +203,9 @@ struct AndroidShade: View {
         VStack(spacing: 0) {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 HStack(spacing: 10) {
-                    Text(AndroidClockFace.time(ctx.date)).font(.system(size: 16, weight: .medium, design: .rounded)).monospacedDigit()
+                    Text(AndroidClockFace.time(ctx.date)).font(.system(size: 16, weight: .medium)).monospacedDigit()
                     Text(ctx.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                        .font(.system(size: 16, weight: .medium, design: .rounded))
+                        .font(.system(size: 16, weight: .medium))
                     Spacer()
                     ShadeStatusIcons(status: status)
                 }
@@ -235,7 +235,7 @@ struct AndroidShade: View {
     @ViewBuilder private var notifications: some View {
         if nothingToShow {
             Text("No notifications")
-                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
@@ -266,7 +266,7 @@ struct AndroidShade: View {
                 if !active.isEmpty && !silentHidden {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("Silent").font(.system(size: 14, weight: .semibold, design: .rounded))
+                            Text("Silent").font(.system(size: 14, weight: .semibold))
                             Spacer()
                             Button { withAnimation(AndroidMotion.spatial) { silentHidden = true } } label: {
                                 Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
@@ -295,7 +295,7 @@ struct AndroidShade: View {
                 HStack(spacing: 10) {
                     footerCircle("clock.arrow.circlepath", "Notification history") { show("No recent notifications") }
                     Button { withAnimation(AndroidMotion.spatial) { shell.dismissNotifications(); silentHidden = true } } label: {
-                        Text("Clear all").font(.system(size: 16, weight: .semibold, design: .rounded))
+                        Text("Clear all").font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                             .frame(maxWidth: .infinity).frame(height: 48)
                             .background(Color(uiColor: Material3.surfaceContainerHigh), in: Capsule())
@@ -329,9 +329,9 @@ struct AndroidShade: View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(AndroidClockFace.time(ctx.date))
-                            .font(.system(size: land ? 30 : 44, weight: .medium, design: .rounded)).monospacedDigit()
+                            .font(.system(size: land ? 30 : 44, weight: .medium)).monospacedDigit()
                         Text(ctx.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                            .font(.system(size: 14, weight: .medium))
                     }
                     Spacer()
                     ShadeStatusIcons(status: status).padding(.bottom, 2)
@@ -365,7 +365,7 @@ struct AndroidShade: View {
             HStack(spacing: 14) {
                 if let flash = qs.flash {
                     Label(flash.title, systemImage: flash.icon)
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .font(.system(size: 14, weight: .medium))
                         .lineLimit(1)
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                         .padding(.horizontal, 14).frame(height: 40)
@@ -408,7 +408,7 @@ struct ShadeStatusIcons: View {
             if status.cellular { Image(systemName: "cellularbars").font(.system(size: 14, weight: .bold)) }
             if !status.wifi && !status.cellular { Image(systemName: "airplane").font(.system(size: 13, weight: .bold)) }
             Android16Battery(level: status.level, charging: status.charging)
-            Text("\(Int((status.level * 100).rounded()))%").font(.system(size: 15, weight: .medium, design: .rounded))
+            Text("\(Int((status.level * 100).rounded()))%").font(.system(size: 15, weight: .medium))
         }
     }
 }
@@ -466,9 +466,9 @@ struct A16BigTile: View {
                     .frame(width: 48, height: 48)
                     .background(tile.on ? Color.clear : Color(uiColor: Material3.surfaceContainerHighest), in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(tile.title).font(.system(size: 15, weight: .semibold, design: .rounded)).lineLimit(1)
+                    Text(tile.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     if showsState {
-                        Text(tile.subtitle).font(.system(size: 13, design: .rounded)).lineLimit(1).opacity(0.8)
+                        Text(tile.subtitle).font(.system(size: 13)).lineLimit(1).opacity(0.8)
                     }
                 }
                 Spacer(minLength: 0)
@@ -585,12 +585,12 @@ struct A16NotificationRow: View {
                 .frame(width: 40, height: 40)
                 .background(Color(uiColor: Material3.tone(.primary, 82)), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
-                Text(app + " · " + age).font(.system(size: 12, weight: .medium, design: .rounded))
+                Text(app + " · " + age).font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
-                Text(title).font(.system(size: 15, weight: .bold, design: .rounded))
+                Text(title).font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                     .lineLimit(expanded ? 2 : 1)
-                Text(text).font(.system(size: 14, design: .rounded))
+                Text(text).font(.system(size: 14))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     .lineLimit(expanded ? nil : 1)
                 if let progress {
@@ -644,9 +644,9 @@ private struct ShadeDialogView: View {
             Color.black.opacity(0.35).ignoresSafeArea().onTapGesture(perform: done)
             VStack(spacing: 16) {
                 Text(dialog == .internet ? "Internet" : "Cast screen")
-                    .font(.system(size: 24, weight: .regular, design: .rounded))
+                    .font(.system(size: 24, weight: .regular))
                 Text(subtitle)
-                    .font(.system(size: 14, design: .rounded))
+                    .font(.system(size: 14))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     .multilineTextAlignment(.center)
                 // the thin progress line Android shows while it scans
@@ -664,7 +664,7 @@ private struct ShadeDialogView: View {
                     HStack(spacing: 14) {
                         Image(systemName: status.wifi ? "wifi" : status.cellular ? "cellularbars" : "network.slash")
                         Text(status.wifi ? "Wi-Fi" : status.cellular ? "Mobile data" : "Not connected")
-                            .font(.system(size: 16, weight: .medium, design: .rounded))
+                            .font(.system(size: 16, weight: .medium))
                         Spacer()
                     }
                     .foregroundStyle(Color(uiColor: Material3.onPrimaryContainer))
@@ -672,7 +672,7 @@ private struct ShadeDialogView: View {
                     .frame(height: 48)
                     .background(Color(uiColor: Material3.primaryContainer), in: Capsule())
                     HStack {
-                        Text("Wi-Fi").font(.system(size: 16, design: .rounded))
+                        Text("Wi-Fi").font(.system(size: 16))
                         Spacer()
                         Toggle("", isOn: Binding(get: { status.wifi }, set: { _ in
                             if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
@@ -683,7 +683,7 @@ private struct ShadeDialogView: View {
                     .padding(.horizontal, 6)
                 } else if !searching {
                     Text("No nearby devices were found. Make sure they're on the same network.")
-                        .font(.system(size: 14, design: .rounded))
+                        .font(.system(size: 14))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                         .multilineTextAlignment(.center)
                 }
@@ -849,7 +849,7 @@ private struct QSEditView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
-                Text("Edit tiles").font(.system(size: 22, design: .rounded)).lineLimit(2)
+                Text("Edit tiles").font(.system(size: 22)).lineLimit(2)
                 Spacer()
                 if changed {
                     Button {
@@ -873,7 +873,7 @@ private struct QSEditView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Select tiles to rearrange and resize")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                         .frame(maxWidth: .infinity)
 
@@ -887,7 +887,7 @@ private struct QSEditView: View {
                         if !keys.isEmpty {
                             VStack(alignment: .leading, spacing: 12) {
                                 Label(cat.title, systemImage: cat.icon)
-                                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                                    .font(.system(size: 15, weight: .medium))
                                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
                                     ForEach(keys, id: \.self) { key in
@@ -928,7 +928,7 @@ private struct QSEditView: View {
                             .background(Color(uiColor: Material3.primary), in: Circle())
                             .offset(x: 3, y: -3)
                     }
-                Text(tile.title).font(.system(size: 11, design: .rounded))
+                Text(tile.title).font(.system(size: 11))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -988,7 +988,7 @@ private struct EditGrid: View {
                     Image(systemName: tile.icon).font(.system(size: 18, weight: .semibold))
                         .frame(width: 48, height: 48)
                         .background(Color(uiColor: Material3.surfaceContainerHighest), in: Circle())
-                    Text(tile.title).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1)
+                    Text(tile.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 8)

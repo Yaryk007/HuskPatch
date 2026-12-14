@@ -90,6 +90,7 @@ private struct AppWindow: View {
     let safe: EdgeInsets
     @ObservedObject private var windows = AppWindows.shared
     @StateObject private var model = TLUnityModel()
+    @AppStorage(TLAppAppearance.key) private var appearance = TLAppAppearance.android
     /// HuskPatch: maximised, the title bar floats over the app and hides itself; a tap on the handle at the top brings it back.
     @State private var barShown = true
     @State private var barHideToken = 0
@@ -288,7 +289,7 @@ private struct AppWindow: View {
         }
         .padding(.horizontal, 10)
         .frame(height: Self.bar)
-        .background(Theme.card)
+        .tlAppSurface(appearance, fallback: Theme.card, radius: appearance.usesNativeChrome ? 14 : 0)
         .contentShape(Rectangle())
         .gesture(windows.maximized ? nil : moveGesture)
         .simultaneousGesture(windows.maximized ? nil : pinchGesture)

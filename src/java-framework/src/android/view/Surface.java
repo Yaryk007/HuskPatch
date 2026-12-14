@@ -13,6 +13,8 @@ public class Surface implements android.os.Parcelable {
     public SurfaceView huskView;
     private boolean mReleased;
     public Surface() {}
+    public int[] huskEncoderSize() { return null; }
+    public boolean huskSubmitFrame(long timestampNs) { return false; }
     /** The SurfaceTexture this surface feeds, when made on one. */
     public android.graphics.SurfaceTexture huskTexture;
     public Surface(android.graphics.SurfaceTexture t) {

@@ -117,7 +117,7 @@ private struct AlarmsPage: View {
                 ZStack {
                     Color.black.opacity(0.4).ignoresSafeArea().onTapGesture { adding = false }
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Select time").font(.system(size: 14, weight: .medium, design: .rounded))
+                        Text("Select time").font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                         DatePicker("", selection: $newTime, displayedComponents: .hourAndMinute)
                             .datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity)
@@ -163,19 +163,19 @@ private struct AlarmCard: View {
         VStack(alignment: .leading, spacing: 10) {
             if !alarm.label.isEmpty || expanded {
                 TextField("Add label", text: $alarm.label, onCommit: onChange)
-                    .font(.system(size: 14, design: .rounded))
+                    .font(.system(size: 14))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
             HStack(alignment: .center) {
                 Text(String(format: "%d:%02d", alarm.hour, alarm.minute))
-                    .font(.system(size: 54, weight: .regular, design: .rounded))
+                    .font(.system(size: 54, weight: .regular))
                     .foregroundStyle(Color(uiColor: alarm.on ? Material3.onSurface : Material3.onSurfaceVariant))
                 Spacer()
                 Toggle("", isOn: Binding(get: { alarm.on }, set: { alarm.on = $0; onChange() }))
                     .labelsHidden().toggleStyle(Material3SwitchStyle())
             }
             HStack {
-                Text(summary).font(.system(size: 14, design: .rounded))
+                Text(summary).font(.system(size: 14))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 Spacer()
                 Button { withAnimation(.snappy) { expanded.toggle() } } label: {
@@ -194,7 +194,7 @@ private struct AlarmCard: View {
                             if on { alarm.days.remove(d) } else { alarm.days.insert(d) }
                             onChange()
                         } label: {
-                            Text(letters[d - 1]).font(.system(size: 14, weight: .semibold, design: .rounded))
+                            Text(letters[d - 1]).font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(Color(uiColor: on ? Material3.onPrimary : Material3.onSurface))
                                 .frame(width: 38, height: 38)
                                 .background(Color(uiColor: on ? Material3.primary : Material3.surfaceContainerHighest), in: Circle())
@@ -203,7 +203,7 @@ private struct AlarmCard: View {
                     }
                 }
                 Button(action: onDelete) {
-                    Label("Delete", systemImage: "trash").font(.system(size: 15, weight: .medium, design: .rounded))
+                    Label("Delete", systemImage: "trash").font(.system(size: 15, weight: .medium))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -242,11 +242,11 @@ private struct WorldClockPage: View {
                 ScrollView {
                     VStack(spacing: 6) {
                         Text(ctx.date.formatted(date: .omitted, time: .shortened))
-                            .font(.system(size: 76, weight: .regular, design: .rounded))
+                            .font(.system(size: 76, weight: .regular))
                             .monospacedDigit()
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                         Text(ctx.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                            .font(.system(size: 16, design: .rounded))
+                            .font(.system(size: 16))
                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                             .padding(.bottom, 24)
                         ForEach(cities, id: \.self) { id in
@@ -272,12 +272,12 @@ private struct WorldClockPage: View {
         let diff = (tz.secondsFromGMT(for: now) - TimeZone.current.secondsFromGMT(for: now)) / 3600
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(city(tz.identifier)).font(.system(size: 18, design: .rounded)).foregroundStyle(Color(uiColor: Material3.onSurface))
+                Text(city(tz.identifier)).font(.system(size: 18)).foregroundStyle(Color(uiColor: Material3.onSurface))
                 Text(diff == 0 ? "Same time" : "\(diff > 0 ? "+" : "")\(diff) hr")
-                    .font(.system(size: 13, design: .rounded)).foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
+                    .font(.system(size: 13)).foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
             Spacer()
-            Text(f.string(from: now)).font(.system(size: 34, design: .rounded)).monospacedDigit()
+            Text(f.string(from: now)).font(.system(size: 34)).monospacedDigit()
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
         }
         .padding(18)
@@ -349,7 +349,7 @@ private struct TimerPage: View {
                         if k == "⌫" { if !entry.isEmpty { entry.removeLast() } }
                         else if entry.count < 6, !(entry.isEmpty && k.hasPrefix("0")) { entry = String((entry + k).prefix(6)) }
                     } label: {
-                        Text(k).font(.system(size: 28, design: .rounded))
+                        Text(k).font(.system(size: 28))
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                             .frame(width: 88, height: 72)
                             .background(Color(uiColor: k == "⌫" ? Material3.secondaryContainer : Material3.surfaceContainerHigh), in: Capsule())
@@ -368,8 +368,8 @@ private struct TimerPage: View {
 
     private func unit(_ v: Int, _ u: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(String(format: "%02d", v)).font(.system(size: 56, design: .rounded)).monospacedDigit()
-            Text(u).font(.system(size: 20, design: .rounded))
+            Text(String(format: "%02d", v)).font(.system(size: 56)).monospacedDigit()
+            Text(u).font(.system(size: 20))
         }
     }
 
@@ -382,7 +382,7 @@ private struct TimerPage: View {
                     Circle().trim(from: 0, to: total > 0 ? left / total : 0)
                         .stroke(Color(uiColor: left == 0 ? Material3.error : Material3.primary), style: StrokeStyle(lineWidth: 12, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    Text(format(left)).font(.system(size: 52, design: .rounded)).monospacedDigit()
+                    Text(format(left)).font(.system(size: 52)).monospacedDigit()
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                 }
                 .frame(width: 280, height: 280)
@@ -461,7 +461,7 @@ private struct StopwatchPage: View {
                         Circle().trim(from: 0, to: elapsed.truncatingRemainder(dividingBy: 60) / 60)
                             .stroke(Color(uiColor: Material3.primary), style: StrokeStyle(lineWidth: 10, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                        Text(format(elapsed)).font(.system(size: 46, design: .rounded)).monospacedDigit()
+                        Text(format(elapsed)).font(.system(size: 46)).monospacedDigit()
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                     }
                     .frame(width: 270, height: 270)
@@ -476,7 +476,7 @@ private struct StopwatchPage: View {
                                     Spacer()
                                     Text(format(lap))
                                 }
-                                .font(.system(size: 16, design: .rounded)).monospacedDigit()
+                                .font(.system(size: 16)).monospacedDigit()
                                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                 .padding(.horizontal, 32)
                             }

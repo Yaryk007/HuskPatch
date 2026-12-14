@@ -127,7 +127,7 @@ private struct AndroidSettingsHome: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Settings")
-                    .font(.system(size: 40, weight: .regular, design: .rounded))
+                    .font(.system(size: 40, weight: .regular))
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                     .padding(.horizontal, 8)
                     .padding(.top, 36)
@@ -135,7 +135,7 @@ private struct AndroidSettingsHome: View {
                 HStack(spacing: 12) {
                     Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium))
                     TextField("Search Settings", text: $query)
-                        .font(.system(size: 16, design: .rounded))
+                        .font(.system(size: 16))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     if !query.isEmpty {
@@ -175,9 +175,9 @@ private struct AndroidSettingsHome: View {
             HStack(spacing: 16) {
                 HuskMark(size: 48).clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("HuskPatch").font(.system(size: 18, design: .rounded))
+                    Text("HuskPatch").font(.system(size: 18))
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
-                    Text("LineageOS 23 · translation layer and emulation").font(.system(size: 14, design: .rounded))
+                    Text("LineageOS 23 · translation layer and emulation").font(.system(size: 14))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
                 Spacer()
@@ -206,9 +206,9 @@ private struct AndroidAppsPage: View {
                         HStack(spacing: 16) {
                             AppIcon(path: app.iconPath, size: 40).clipShape(Circle())
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(app.label).font(.system(size: 17, design: .rounded)).lineLimit(1)
+                                Text(app.label).font(.system(size: 17)).lineLimit(1)
                                     .foregroundStyle(Color(uiColor: Material3.onSurface))
-                                Text(summary(app)).font(.system(size: 14, design: .rounded)).lineLimit(1)
+                                Text(summary(app)).font(.system(size: 14)).lineLimit(1)
                                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                             }
                             Spacer()
@@ -250,7 +250,7 @@ private struct AndroidSpecialAccessAppsPage: View {
                 ForEach(store.apps) { app in
                     HStack(spacing: 16) {
                         AppIcon(path: app.iconPath, size: 40).clipShape(Circle())
-                        Text(app.label).font(.system(size: 17, design: .rounded)).lineLimit(1)
+                        Text(app.label).font(.system(size: 17)).lineLimit(1)
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                         Spacer()
                         Toggle("", isOn: Binding(
@@ -265,7 +265,7 @@ private struct AndroidSpecialAccessAppsPage: View {
             }
             .id(refresh)
             Text(access.footer)
-                .font(.system(size: 14, design: .rounded))
+                .font(.system(size: 14))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 .padding(.horizontal, 8)
         }
@@ -359,7 +359,7 @@ private struct AndroidWallpaperPage: View {
                 .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .overlay(alignment: .top) {
                     Text(AndroidClockFace.time(Date()))
-                        .font(.system(size: 44, weight: .medium, design: .rounded))
+                        .font(.system(size: 44, weight: .medium))
                         .foregroundStyle(Color(uiColor: AndroidClockFace.ink))
                         .padding(.top, 30)
                 }
@@ -417,7 +417,7 @@ private struct AndroidWallpaperPage: View {
                             }
                         }
                         ColorPicker("Custom colour", selection: $custom, supportsOpacity: false)
-                            .font(.system(size: 16, design: .rounded))
+                            .font(.system(size: 16))
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                             .onChange(of: custom) { theme.accentColor = $0 }
                     }
@@ -431,7 +431,7 @@ private struct AndroidWallpaperPage: View {
             }
             AndroidSettingsGroup(header: "App icons") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Icon shape").font(.system(size: 16, design: .rounded))
+                    Text("Icon shape").font(.system(size: 16))
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                     HStack(spacing: 10) {
                         ForEach(AndroidIconShape.allCases) { shape in
@@ -439,7 +439,7 @@ private struct AndroidWallpaperPage: View {
                                 VStack(spacing: 6) {
                                     shape.shape(44).fill(Color(uiColor: iconShape == shape ? Material3.primary : Material3.surfaceContainerHighest))
                                         .frame(width: 44, height: 44)
-                                    Text(shape.title).font(.system(size: 10, design: .rounded)).lineLimit(1)
+                                    Text(shape.title).font(.system(size: 10)).lineLimit(1)
                                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                 }
                                 .frame(maxWidth: .infinity)
@@ -539,9 +539,9 @@ private struct AndroidNavigationModePage: View {
                         HStack(alignment: .top, spacing: 16) {
                             AndroidRadio(on: navigation == mode).padding(.top, 3)
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(mode.title).font(.system(size: 17, design: .rounded))
+                                Text(mode.title).font(.system(size: 17))
                                     .foregroundStyle(Color(uiColor: Material3.onSurface))
-                                Text(mode.summary).font(.system(size: 14, design: .rounded))
+                                Text(mode.summary).font(.system(size: 14))
                                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                     .fixedSize(horizontal: false, vertical: true)
                                 preview(mode)
@@ -610,7 +610,7 @@ private struct AndroidAboutPhonePage: View {
         AndroidSettingsPage(title: "About phone", onBack: AndroidSettingsRoute.pop) {
             VStack(spacing: 8) {
                 HuskMark(size: 72).clipShape(Circle())
-                Text("HuskPatch").font(.system(size: 26, design: .rounded))
+                Text("HuskPatch").font(.system(size: 26))
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
             }
             .frame(maxWidth: .infinity)
@@ -639,7 +639,7 @@ private struct AndroidAboutPhonePage: View {
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(toast)
-                    .font(.system(size: 14, design: .rounded))
+                    .font(.system(size: 14))
                     .foregroundStyle(Color(uiColor: Material3.surface))
                     .padding(.horizontal, 18).padding(.vertical, 12)
                     .background(Color(uiColor: Material3.onSurface), in: Capsule())

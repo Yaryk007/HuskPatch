@@ -659,11 +659,11 @@ struct AndroidClockWidget: View {
             Button { shell.launch(.system(.clock)) } label: {
                 VStack(spacing: 2) {
                     Text(AndroidClockFace.time(context.date))
-                        .font(.system(size: large ? 66 : 48, weight: .medium, design: .rounded))
+                        .font(.system(size: large ? 66 : 48, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(Color(uiColor: AndroidClockFace.ink))
                     Text(context.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.white.opacity(0.92))
                 }
                 .shadow(color: .black.opacity(0.25), radius: 6, y: 1)
@@ -708,7 +708,7 @@ struct AndroidAppIconButton: View {
                 AndroidAppIcon(app: app, size: size)
                 if showsLabel {
                     Text(app.title)
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                         .lineLimit(1)
                         .frame(maxWidth: size + 18)
@@ -886,7 +886,7 @@ private struct AndroidAppDrawer: View {
                     ScrollView {
                         if apps.isEmpty {
                             Text("No apps found for \u{201C}\(query)\u{201D}")
-                                .font(.system(size: 15, design: .rounded))
+                                .font(.system(size: 15))
                                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(24)
@@ -896,7 +896,7 @@ private struct AndroidAppDrawer: View {
                                 VStack(spacing: 6) {
                                     AndroidAppIcon(app: app, size: 52)
                                     Text(app.title)
-                                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                                        .font(.system(size: 12, weight: .medium))
                                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                                         .lineLimit(1)
                                         .frame(maxWidth: 70)
@@ -958,7 +958,7 @@ private struct AndroidAppDrawer: View {
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: icon).font(.system(size: 17)).frame(width: 22)
-                Text(title).font(.system(size: 16, weight: .medium, design: .rounded))
+                Text(title).font(.system(size: 16, weight: .medium))
                 Spacer()
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))

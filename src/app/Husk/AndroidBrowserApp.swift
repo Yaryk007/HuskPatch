@@ -199,7 +199,7 @@ struct AndroidBrowserApp: View {
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 TextField("Search or type URL", text: $typing)
                     .focused($focused)
-                    .font(.system(size: 16, design: .rounded))
+                    .font(.system(size: 16))
                     .keyboardType(.webSearch)
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
@@ -238,11 +238,11 @@ struct AndroidBrowserApp: View {
             VStack(spacing: 24) {
                 AndroidSystemAppIcon(app: .browser, size: 72).padding(.top, 48)
                 Text(browser.incognito ? "Incognito" : "Browser")
-                    .font(.system(size: 28, design: .rounded))
+                    .font(.system(size: 28))
                     .foregroundStyle(Color(uiColor: browser.incognito ? Material3.inverseOnSurface : Material3.onSurface))
                 if browser.incognito {
                     Text("Pages you view here won't be kept: no history, cookies or site data once you leave incognito.")
-                        .font(.system(size: 14, design: .rounded))
+                        .font(.system(size: 14))
                         .foregroundStyle(Color(uiColor: Material3.inverseOnSurface).opacity(0.8))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
@@ -252,11 +252,11 @@ struct AndroidBrowserApp: View {
                         Button { if let u = URL(string: link) { browser.open(u) } } label: {
                             VStack(spacing: 8) {
                                 Text(String(name.prefix(1)))
-                                    .font(.system(size: 22, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 22, weight: .semibold))
                                     .foregroundStyle(Color(uiColor: Material3.onSecondaryContainer))
                                     .frame(width: 56, height: 56)
                                     .background(Color(uiColor: Material3.secondaryContainer), in: Circle())
-                                Text(name).font(.system(size: 12, design: .rounded)).lineLimit(1)
+                                Text(name).font(.system(size: 12)).lineLimit(1)
                                     .foregroundStyle(Color(uiColor: browser.incognito ? Material3.inverseOnSurface : Material3.onSurface))
                             }
                         }
@@ -287,7 +287,7 @@ struct AndroidBrowserApp: View {
                         ForEach(AndroidBrowser.Engine.allCases) { Text($0.title).tag($0) }
                     }
                 } label: {
-                    Text("Search engine: \(engine.title)").font(.system(size: 16, design: .rounded))
+                    Text("Search engine: \(engine.title)").font(.system(size: 16))
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).frame(height: 48)
@@ -315,7 +315,7 @@ struct AndroidBrowserApp: View {
 
     private func item(_ title: String, _ run: @escaping () -> Void) -> some View {
         Button { withAnimation(.snappy) { menu = false }; run() } label: {
-            Text(title).font(.system(size: 16, design: .rounded))
+            Text(title).font(.system(size: 16))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).frame(height: 48)

@@ -33,11 +33,19 @@
 void tl_nwindow_configure(int w, int h, void *layer);
 void *tl_nwindow_get(void);
 
+static atomic_int g_java_refresh_rate = 60;
+enum { INPUT_STRIDE = 6, INPUT_CAPACITY = 1024 };
+
+void husk_java_set_display_refresh_rate(int hz)
+{
+    if (hz >= 30 && hz <= 240) atomic_store(&g_java_refresh_rate, hz);
+}
+
 static struct {
     tl_javaapp_config cfg;
     char apk[1024], data[512], ext[512], pkg[200], activity[260], application[260], frame_dir[512], angle_egl[600], angle_gles[600];
     pthread_mutex_t q_lock;
-    int32_t q[4096]; int qn;                    /* packed input events: phase, id, x bits, y bits */
+    int32_t q[INPUT_CAPACITY * INPUT_STRIDE]; int qn;
     atomic_ulong frames;
     atomic_bool ended, paused, render_requested;
     jobj *gl_view, *gl_renderer;
@@ -52,6 +60,19 @@ static struct {
     int insets[5];                              /* left, top, right, bottom, keyboard */
 } A = { .q_lock = PTHREAD_MUTEX_INITIALIZER, .t_lock = PTHREAD_MUTEX_INITIALIZER };
 
+static void enqueue_input(int phase, int id, int32_t x, int32_t y, uint64_t event_ms)
+{
+    pthread_mutex_lock(&A.q_lock);
+    if (A.qn < INPUT_CAPACITY * INPUT_STRIDE) {
+        int32_t *slot = A.q + A.qn;
+        slot[0] = phase; slot[1] = id; slot[2] = x; slot[3] = y;
+        slot[4] = (int32_t)event_ms;
+        slot[5] = (int32_t)(event_ms >> 32);
+        A.qn += INPUT_STRIDE;
+    }
+    pthread_mutex_unlock(&A.q_lock);
+}
+
 static jvalue L(void *p) { jvalue v; v.j = 0; v.l = p; return v; }
 static jvalue I(int32_t i) { jvalue v; v.j = (uint32_t)i; return v; }
 static jvalue J(int64_t j) { jvalue v; v.j = j; return v; }
@@ -59,7 +80,35 @@ static jvalue F(float f) { jvalue v; v.j = 0; v.f = f; return v; }
 
 /* ================================================================== GL helpers for the generated natives */
 
-void *gl_fn(const char *name) { return tl_egl_resolve(name); }
+static unsigned java_tex_target(unsigned target) { return target == 0x8D65 ? 0x0DE1 : target; }
+static void java_gl_bind_texture(unsigned target, unsigned texture)
+{
+    void (*bind)(unsigned, unsigned) = tl_egl_resolve("glBindTexture");
+    if (bind) bind(java_tex_target(target), texture);
+}
+static void java_gl_tex_param_i(unsigned target, unsigned name, int value)
+{
+    void (*param)(unsigned, unsigned, int) = tl_egl_resolve("glTexParameteri");
+    if (param) param(java_tex_target(target), name, value);
+}
+static void java_gl_tex_param_f(unsigned target, unsigned name, float value)
+{
+    void (*param)(unsigned, unsigned, float) = tl_egl_resolve("glTexParameterf");
+    if (param) param(java_tex_target(target), name, value);
+}
+static void java_gl_get_integer(unsigned name, int *value)
+{
+    void (*get)(unsigned, int *) = tl_egl_resolve("glGetIntegerv");
+    if (get) get(name == 0x8D67 ? 0x8069 : name, value);
+}
+void *gl_fn(const char *name)
+{
+    if (!strcmp(name, "glBindTexture")) return java_gl_bind_texture;
+    if (!strcmp(name, "glTexParameteri")) return java_gl_tex_param_i;
+    if (!strcmp(name, "glTexParameterf")) return java_gl_tex_param_f;
+    if (!strcmp(name, "glGetIntegerv")) return java_gl_get_integer;
+    return tl_egl_resolve(name);
+}
 
 const char *gl_str(jobj *s) { return s ? tl_jni_string(s) : NULL; }
 
@@ -160,12 +209,47 @@ static void active11(const char *fn, const jvalue *a)
 NAT(G_glGetActiveAttrib11) { (void)self; (void)ret; active11("glGetActiveAttrib", a); return true; }
 NAT(G_glGetActiveUniform11) { (void)self; (void)ret; active11("glGetActiveUniform", a); return true; }
 
+/* GLES shaders using SurfaceTexture keep their sampling code; only the sampler declaration changes. */
+static char *java_external_shader(const char *source)
+{
+    const char extension[] = "GL_OES_EGL_image_external";
+    const char sampler[] = "samplerExternalOES";
+    if (!strstr(source, extension) && !strstr(source, sampler)) return NULL;
+    char *result = malloc(strlen(source) + 1);
+    if (!result) return NULL;
+    char *out = result;
+    while (*source) {
+        const char *end = strchr(source, '\n');
+        if (!end) end = source + strlen(source);
+        const char *directive = source;
+        while (directive < end && (*directive == ' ' || *directive == '\t')) directive++;
+        const char *name = strstr(directive, extension);
+        if (!(directive < end && *directive == '#' && name && name < end)) {
+            while (source < end) {
+                if ((size_t)(end - source) >= sizeof(sampler) - 1 &&
+                    !memcmp(source, sampler, sizeof(sampler) - 1)) {
+                    memcpy(out, "sampler2D", 9);
+                    out += 9; source += sizeof(sampler) - 1;
+                } else *out++ = *source++;
+            }
+        }
+        source = end;
+        if (*source) *out++ = *source++;
+    }
+    *out = 0;
+    return result;
+}
 NAT(G_glShaderSource)
 {
     (void)self; (void)ret;
-    void (*f)(uint32_t, int32_t, const char *const *, const int32_t *) = gl_fn("glShaderSource");
-    const char *src = gl_str(a[1].l);
-    if (f && src) f((uint32_t)a[0].i, 1, &src, NULL);
+    void (*shaderSource)(uint32_t, int32_t, const char *const *, const int32_t *) = tl_egl_resolve("glShaderSource");
+    const char *source = gl_str(a[1].l);
+    if (shaderSource && source) {
+        char *translated = java_external_shader(source);
+        const char *guest = translated ? translated : source;
+        shaderSource(a[0].i, 1, &guest, NULL);
+        free(translated);
+    }
     return true;
 }
 
@@ -271,6 +355,7 @@ NAT(N_dataDir) { (void)self; (void)a; *ret = L(jstr(A.data)); return true; }
 NAT(N_externalDir) { (void)self; (void)a; *ret = L(jstr(A.ext)); return true; }
 NAT(N_packageName) { (void)self; (void)a; *ret = L(jstr(A.pkg)); return true; }
 NAT(N_screenWidth) { (void)self; (void)a; *ret = I(A.cfg.width); return true; }
+NAT(N_displayRefreshRate) { (void)self; (void)a; *ret = I(atomic_load(&g_java_refresh_rate)); return true; }
 NAT(N_screenHeight) { (void)self; (void)a; *ret = I(A.cfg.height); return true; }
 NAT(N_density) { (void)self; (void)a; *ret = F(A.cfg.density > 0 ? A.cfg.density : 3.0f); return true; }
 NAT(N_requestRender) { (void)self; (void)a; (void)ret; atomic_store(&A.render_requested, true); return true; }
@@ -284,9 +369,7 @@ static void perm_answered(void *ctx, int n, uint32_t granted)
 {
     (void)n;
     int id = (int)(intptr_t)ctx;
-    pthread_mutex_lock(&A.q_lock);
-    if (A.qn + 4 <= 4096) { A.q[A.qn++] = 11; A.q[A.qn++] = id; A.q[A.qn++] = (int32_t)granted; A.q[A.qn++] = 0; }
-    pthread_mutex_unlock(&A.q_lock);
+    enqueue_input(11, id, (int32_t)granted, 0, 0);
 }
 NAT(N_permissionState) { (void)self; jvalue v; v.j = 0; v.i = tl_perm_state(tl_jni_string(a[0].l)); *ret = v; return true; }
 NAT(N_requestPermissions)
@@ -314,9 +397,7 @@ static void docs_answered(void *ctx, const char *paths)
     free(g_docs[slot].paths);
     g_docs[slot].id = id; g_docs[slot].paths = copy;
     pthread_mutex_unlock(&g_docs_lock);
-    pthread_mutex_lock(&A.q_lock);
-    if (A.qn + 4 <= 4096) { A.q[A.qn++] = 12; A.q[A.qn++] = id; A.q[A.qn++] = copy ? 1 : 0; A.q[A.qn++] = 0; }
-    pthread_mutex_unlock(&A.q_lock);
+    enqueue_input(12, id, copy ? 1 : 0, 0, 0);
 }
 NAT(N_pickDocuments)
 {
@@ -349,7 +430,7 @@ NAT(N_pollInput)
 {
     (void)self; (void)a;
     pthread_mutex_lock(&A.q_lock);
-    int n = A.qn / 4;
+    int n = A.qn / INPUT_STRIDE;
     if (!n) { pthread_mutex_unlock(&A.q_lock); *ret = L(NULL); return true; }
     jobj *arr = tl_jni_new_prim_array('I', (uint32_t)(1 + A.qn));
     arr->refs = 1u << 30;
@@ -547,6 +628,7 @@ static const struct { const char *name, *sig; dvm_native_fn fn; } k_native[] = {
     { "externalDir", "()Ljava/lang/String;", N_externalDir },
     { "packageName", "()Ljava/lang/String;", N_packageName },
     { "screenWidth", "()I", N_screenWidth },
+    { "displayRefreshRate", "()I", N_displayRefreshRate },
     { "screenHeight", "()I", N_screenHeight },
     { "density", "()F", N_density },
     { "startGL", "(Ljava/lang/Object;Ljava/lang/Object;I)V", N_startGL },
@@ -589,12 +671,16 @@ dvm_native_fn tl_gfx_native(const char *name, const char *sig);
 dvm_native_fn tl_audio_native(const char *name, const char *sig);
 dvm_native_fn tl_sensors_native(const char *name, const char *sig);
 dvm_native_fn tl_sqlite_native(const char *name, const char *sig);
+dvm_native_fn tl_asset_native(const char *name, const char *sig);
+dvm_native_fn tl_encoder_native(const char *name, const char *sig);
 dvm_native_fn tl_media_native(const char *name, const char *sig);
 dvm_native_fn tl_web_native(const char *name, const char *sig);
 bool tl_web_any_visible(void);
 dvm_native_fn dvm_android_native(const char *cls, const char *name, const char *sig)
 {
     if (!strcmp(cls, "husk/Sqlite")) return tl_sqlite_native(name, sig);
+    if (!strcmp(cls, "husk/MediaAssetNative")) return tl_asset_native(name, sig);
+    if (!strcmp(cls, "husk/MediaEncoderNative")) return tl_encoder_native(name, sig);
     if (!strcmp(cls, "husk/MediaCodecNative")) return tl_media_native(name, sig);
     if (!strcmp(cls, "husk/Web")) return tl_web_native(name, sig);
     if (!strcmp(cls, "husk/Sensors")) return tl_sensors_native(name, sig);
@@ -635,7 +721,6 @@ static void log_pending(const char *where)
 /* ---- the view system's frame, drawn over whatever the app's GL drew (its own context, so the app's GL state is never touched) */
 
 bool tl_ui_frame_take(const uint8_t **px, int *w, int *h, bool *any);
-void tl_ui_frame_done(void);
 bool tl_ui_has_frame(void);
 
 typedef struct {
@@ -896,12 +981,64 @@ NAT(EN_swap)
 }
 /* the GL thread Husk drives GLSurfaceView from: there EGL10 answers for the context it made */
 static pthread_t g_render_thread;
+typedef struct { uint32_t width, height, stride; int32_t format; uint32_t flags; } surface_bitmap_info;
+int tl_AndroidBitmap_getInfo(void *env, void *bitmap, surface_bitmap_info *info);
+int tl_AndroidBitmap_lockPixels(void *env, void *bitmap, void **addr);
+int tl_AndroidBitmap_unlockPixels(void *env, void *bitmap);
+
+NAT(EN_readSurfaceBitmap)
+{
+    (void)self;
+    surface_bitmap_info info;
+    jobj *bitmap = a[0].l;
+    void *pixels = NULL;
+    ret->j = 0;
+    if (bitmap && !tl_AndroidBitmap_getInfo(NULL, bitmap, &info) && info.format == 1 &&
+        info.stride == info.width * 4 && !tl_AndroidBitmap_lockPixels(NULL, bitmap, &pixels)) {
+        ret->z = tl_egl_read_rgba_ordered(pixels, (int)info.width, (int)info.height, true);
+        tl_AndroidBitmap_unlockPixels(NULL, bitmap);
+    }
+    return true;
+}
+
+NAT(EN_updateExternalTexture)
+{
+    (void)self;
+    surface_bitmap_info info;
+    void *pixels = NULL;
+    ret->j = 0;
+    jobj *bitmap = a[1].l;
+    if (bitmap && !tl_AndroidBitmap_getInfo(NULL, bitmap, &info) && info.format == 1 &&
+        info.stride == info.width * 4 && !tl_AndroidBitmap_lockPixels(NULL, bitmap, &pixels)) {
+        ret->z = tl_egl_update_external_texture((unsigned)a[0].i, pixels, (int)info.width, (int)info.height, a[2].z);
+        tl_AndroidBitmap_unlockPixels(NULL, bitmap);
+    }
+    return true;
+}
+NAT(EN_uploadBitmap)
+{
+    (void)self;
+    surface_bitmap_info info;
+    jobj *bitmap = a[4].l;
+    void *pixels = NULL;
+    ret->j = 0;
+    if (bitmap && !tl_AndroidBitmap_getInfo(NULL, bitmap, &info) && info.format == 1 &&
+        info.stride == info.width * 4 && !tl_AndroidBitmap_lockPixels(NULL, bitmap, &pixels)) {
+        unsigned target = a[0].i == 0x8D65 ? 0x0DE1 : (unsigned)a[0].i;
+        ret->z = tl_egl_upload_rgba(target, a[1].i, a[2].i, a[3].i, pixels, (int)info.width, (int)info.height, a[5].z);
+        tl_AndroidBitmap_unlockPixels(NULL, bitmap);
+    }
+    return true;
+}
 NAT(EN_isRenderThread) { (void)self; (void)a; ret->j = 0; ret->z = pthread_equal(pthread_self(), g_render_thread) != 0; return true; }
 NAT(EN_hide) { (void)self; (void)a; (void)ret; pthread_mutex_lock(&E2.lk); E2.on = false; E2.seq++; pthread_mutex_unlock(&E2.lk); return true; }
 static const struct { const char *name, *sig; dvm_native_fn fn; } k_eglnative[] = {
     { "createContext", "(IJ)J", EN_createContext }, { "destroyContext", "(J)V", EN_destroyContext },
     { "createSurface", "(II)J", EN_createSurface }, { "destroySurface", "(J)V", EN_destroySurface },
     { "makeCurrent", "(JJ)Z", EN_makeCurrent }, { "swap", "(JJIIII)Z", EN_swap },
+    { "readSurfaceBitmap", "(Landroid/graphics/Bitmap;)Z", EN_readSurfaceBitmap },
+    { "updateExternalTexture", "(ILandroid/graphics/Bitmap;Z)Z", EN_updateExternalTexture },
+    { "uploadBitmap", "(IIIILandroid/graphics/Bitmap;Z)Z", EN_uploadBitmap },
     { "isRenderThread", "()Z", EN_isRenderThread }, { "hide", "()V", EN_hide },
     { NULL, NULL, NULL },
 };
@@ -1056,7 +1193,6 @@ static void *gl_main(void *arg)
             makeCurrent(dpy, surf, surf, ui);
             if (any) ov_upload(&ov, px, fw, fh);
             else ov.tw = ov.th = 0;
-            tl_ui_frame_done();
         }
         if (app) {
             makeCurrent(dpy, surf, surf, app);
@@ -1090,10 +1226,11 @@ static void *gl_main(void *arg)
             swapBuffers(dpy, surf);
             atomic_fetch_add(&A.frames, 1);
         }
-        next += 1000000000ll / 60;
+        int64_t interval = 1000000000ll / atomic_load(&g_java_refresh_rate);
+        next += interval;
         int64_t late = now_ns() - next;
-        if (late > 100000000ll) next = now_ns();
-        else if (late < 0) { struct timespec ts = { 0, (long)(-late) }; nanosleep(&ts, NULL); }
+        if (late >= interval) next += (late / interval) * interval;
+        if (late < 0) { struct timespec ts = { 0, (long)(-late) }; nanosleep(&ts, NULL); }
     }
     return NULL;
 }
@@ -1310,10 +1447,15 @@ void tl_javaapp_stop(void)
 
 void tl_javaapp_touch(int phase, int id, float x, float y)
 {
+    tl_javaapp_touch_at(phase, id, x, y, 0);
+}
+
+void tl_javaapp_touch_at(int phase, int id, float x, float y, double age_seconds)
+{
     union { float f; int32_t i; } fx, fy; fx.f = x; fy.f = y;
-    pthread_mutex_lock(&A.q_lock);
-    if (A.qn + 4 <= 4096) { A.q[A.qn++] = phase; A.q[A.qn++] = id; A.q[A.qn++] = fx.i; A.q[A.qn++] = fy.i; }
-    pthread_mutex_unlock(&A.q_lock);
+    int64_t stamp = now_ns();
+    if (age_seconds > 0 && age_seconds < stamp / 1e9) stamp -= (int64_t)(age_seconds * 1e9);
+    enqueue_input(phase, id, fx.i, fy.i, (uint64_t)stamp / 1000000);
 }
 void tl_javaapp_key(int code, bool down) { tl_javaapp_touch(4, code, down ? 1e-45f : 0.0f, 0); }
 void tl_javaapp_back(void) { tl_javaapp_touch(5, 0, 0, 0); }

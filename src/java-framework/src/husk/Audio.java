@@ -9,6 +9,7 @@ public final class Audio {
     public static native int trackOpen(int rate, int channels);
     public static native int trackWrite(int id, short[] data, int off, int n, boolean blocking);
     public static native int trackWriteBytes(int id, byte[] data, int off, int n, int encoding, boolean blocking);
+    public static native int trackWriteBuffer(int id, java.nio.ByteBuffer data, int n, int encoding, boolean blocking);
     public static native int trackWriteFloat(int id, float[] data, int off, int n, boolean blocking);
     public static native void trackPlay(int id, boolean play);
     public static native void trackFlush(int id);

@@ -117,7 +117,7 @@ struct AndroidTranslationServices: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Each one answers Android 16's real Binder calls with this iPhone's own state. Android apps do not use them yet: "
                + "that needs Android's framework.jar, which is not in this build. Test makes the call an app would make.")
-                .font(.system(size: 13, design: .rounded))
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
             ForEach(services) { service in
                 VStack(alignment: .leading, spacing: 6) {
@@ -128,16 +128,16 @@ struct AndroidTranslationServices: View {
                     })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(service.name).font(.system(size: 16, design: .monospaced))
-                            Text(service.summary).font(.system(size: 13, design: .rounded)).foregroundStyle(.secondary)
+                            Text(service.summary).font(.system(size: 13)).foregroundStyle(.secondary)
                         }
                     }
                     .toggleStyle(Material3SwitchStyle())
                     if service.running {
                         HStack(spacing: 10) {
                             Button("Test") { answers[service.name] = AndroidTranslation.probe(service.name); services = AndroidTranslation.services() }
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                .font(.system(size: 14, weight: .semibold))
                             Text("\(service.handled) answered" + (service.unhandled > 0 ? ", \(service.unhandled) not written (code \(service.lastUnhandled))" : ""))
-                                .font(.system(size: 12, design: .rounded)).foregroundStyle(.secondary)
+                                .font(.system(size: 12)).foregroundStyle(.secondary)
                         }
                         if let answer = answers[service.name] {
                             Text(answer).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)

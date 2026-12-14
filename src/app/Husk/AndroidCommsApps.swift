@@ -114,7 +114,7 @@ private struct CommsSearchPill: View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium))
             TextField(prompt, text: $text)
-                .font(.system(size: 16, design: .rounded))
+                .font(.system(size: 16))
                 .textInputAutocapitalization(.never)
                 .disableAutocorrection(true)
             if !text.isEmpty {
@@ -175,7 +175,7 @@ private struct ContactList: View {
             ForEach(sections, id: \.0) { letter, group in
                 HStack(alignment: .top, spacing: 0) {
                     Text(letter)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color(uiColor: Material3.primary))
                         .frame(width: 36, alignment: .center)
                         .padding(.top, 22)
@@ -211,7 +211,7 @@ private struct ContactDetail: View {
             ScrollView {
                 VStack(spacing: 18) {
                     AndroidLetterAvatar(name: person.name, size: 120, image: person.image.flatMap(UIImage.init(data:)))
-                    Text(person.name).font(.system(size: 30, weight: .regular, design: .rounded))
+                    Text(person.name).font(.system(size: 30, weight: .regular))
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                         .multilineTextAlignment(.center)
                     HStack(spacing: 28) {
@@ -221,7 +221,7 @@ private struct ContactDetail: View {
                     }
                     .padding(.vertical, 4)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Contact info").font(.system(size: 16, weight: .semibold, design: .rounded))
+                        Text("Contact info").font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(16)
@@ -250,7 +250,7 @@ private struct ContactDetail: View {
                 Image(systemName: icon).font(.system(size: 20, weight: .medium))
                     .frame(width: 64, height: 40)
                     .background(Color(uiColor: Material3.secondaryContainer), in: Capsule())
-                Text(title).font(.system(size: 13, weight: .medium, design: .rounded))
+                Text(title).font(.system(size: 13, weight: .medium))
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))
             .opacity(enabled ? 1 : 0.38)
@@ -431,7 +431,7 @@ struct AndroidDialerApp: View {
                             Button { AndroidComms.call(e.number, name: e.name); recents = AndroidCallLog.load() } label: {
                                 VStack(spacing: 8) {
                                     AndroidLetterAvatar(name: e.name ?? e.number, size: 84)
-                                    Text(e.name ?? e.number).font(.system(size: 14, design: .rounded)).lineLimit(1)
+                                    Text(e.name ?? e.number).font(.system(size: 14)).lineLimit(1)
                                         .foregroundStyle(Color(uiColor: Material3.onSurface))
                                 }
                             }
@@ -489,7 +489,7 @@ private struct AndroidDialpad: View {
             HStack {
                 Spacer().frame(width: 44)
                 Text(number.isEmpty ? " " : number)
-                    .font(.system(size: 34, weight: .regular, design: .rounded))
+                    .font(.system(size: 34, weight: .regular))
                     .lineLimit(1).minimumScaleFactor(0.5)
                     .frame(maxWidth: .infinity)
                 Button { if !number.isEmpty { number.removeLast() } } label: {
@@ -509,8 +509,8 @@ private struct AndroidDialpad: View {
                         number.append(k)
                     } label: {
                         VStack(spacing: 0) {
-                            Text(k).font(.system(size: 30, weight: .regular, design: .rounded))
-                            Text(letters.isEmpty ? " " : letters).font(.system(size: 11, weight: .semibold, design: .rounded))
+                            Text(k).font(.system(size: 30, weight: .regular))
+                            Text(letters.isEmpty ? " " : letters).font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                         }
                         .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -604,7 +604,7 @@ struct AndroidMessagingApp: View {
                                         AndroidLetterAvatar(name: t.name ?? t.number, size: 48)
                                     } trailing: {
                                         Text(t.messages.last.map { short($0.date) } ?? "")
-                                            .font(.system(size: 12, design: .rounded))
+                                            .font(.system(size: 12))
                                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                                     }
                                 }
@@ -659,7 +659,7 @@ struct AndroidMessagingApp: View {
                     .submitLabel(.go)
                     .onSubmit { start(number: to, name: nil) }
             }
-            .font(.system(size: 16, design: .rounded))
+            .font(.system(size: 16))
             .padding(.horizontal, 20).frame(height: 56)
             .background(Color(uiColor: Material3.surfaceContainerHigh))
             ScrollView {
@@ -710,16 +710,16 @@ private struct AndroidConversation: View {
                 ScrollView {
                     VStack(spacing: 6) {
                         AndroidLetterAvatar(name: thread.name ?? thread.number, size: 72).padding(.top, 24)
-                        Text(thread.name ?? thread.number).font(.system(size: 20, design: .rounded))
+                        Text(thread.name ?? thread.number).font(.system(size: 20))
                             .foregroundStyle(Color(uiColor: Material3.onSurface))
-                        Text(thread.number).font(.system(size: 14, design: .rounded))
+                        Text(thread.number).font(.system(size: 14))
                             .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                             .padding(.bottom, 20)
                         ForEach(thread.messages) { m in
                             HStack {
                                 Spacer(minLength: 60)
                                 Text(m.text)
-                                    .font(.system(size: 16, design: .rounded))
+                                    .font(.system(size: 16))
                                     .foregroundStyle(Color(uiColor: Material3.onPrimary))
                                     .padding(.horizontal, 14).padding(.vertical, 10)
                                     .background(Color(uiColor: Material3.primary), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -739,7 +739,7 @@ private struct AndroidConversation: View {
                 TextField("Text message", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .focused($focused)
-                    .font(.system(size: 16, design: .rounded))
+                    .font(.system(size: 16))
                     .padding(.horizontal, 18).padding(.vertical, 12)
                     .background(Color(uiColor: Material3.surfaceContainerHigh), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 Button(action: send) {

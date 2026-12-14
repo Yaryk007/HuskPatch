@@ -99,7 +99,11 @@ public class AudioTrack implements AudioRouting {
         if (TRACE && System.currentTimeMillis() - mTraceAt > 1000) { mTraceAt = System.currentTimeMillis(); android.util.Log.d("AudioTrack", "track " + mId + " (" + mRate + " Hz, encoding " + mEncoding + ", " + (mPlayState == PLAYSTATE_PLAYING ? "playing" : "paused") + ") at frame " + p + ", " + mWritten + " bytes written, pending " + (mId >= 0 ? husk.Audio.trackPending(mId) : -1)); }
         return p;
     }
-    public boolean getTimestamp(AudioTimestamp ts) { if (mId < 0) return false; ts.framePosition = getPlaybackHeadPosition(); ts.nanoTime = System.nanoTime(); return true; }
+    public boolean getTimestamp(AudioTimestamp ts) {
+        // The mixer position is ahead of the speaker by the host queue's varying delay.
+        // Android callers can use their fallback clock when a hardware timestamp is unavailable.
+        return false;
+    }
     public int setLoopPoints(int start, int end, int loopCount) { mLoopCount = loopCount; return SUCCESS; }
     public int reloadStaticData() { return SUCCESS; }
     public int setStereoVolume(float l, float r) { mL = l; mR = r; applyVolume(); return SUCCESS; }
@@ -171,6 +175,18 @@ public class AudioTrack implements AudioRouting {
         if (data == null || size < 0 || size > data.remaining()) return ERROR_BAD_VALUE;
         int pos = data.position();
         if (TRACE) mWritten += size;
+        if (mState == STATE_UNINITIALIZED) return ERROR_INVALID_OPERATION;
+        if (mMode == MODE_STREAM && data.isDirect()) {
+            int w = husk.Audio.trackWriteBuffer(mId, data, size, mEncoding, mode == WRITE_BLOCKING);
+            if (w >= 0) data.position(pos + w);
+            if (w != ERROR_BAD_VALUE) return w;
+            // A direct buffer the runtime cannot expose can still be copied through Java.
+        }
+        if (mEncoding != AudioFormat.ENCODING_PCM_FLOAT && data.hasArray()) {
+            int w = write(data.array(), data.arrayOffset() + pos, size, mode);
+            if (w >= 0) data.position(pos + w);
+            return w;
+        }
         if (mEncoding == AudioFormat.ENCODING_PCM_FLOAT) {          /* float PCM comes as bytes in a ByteBuffer too (ExoPlayer's float output) */
             int n = size / 4;
             float[] f = new float[n];

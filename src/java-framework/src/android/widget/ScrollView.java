@@ -155,7 +155,7 @@ public class ScrollView extends FrameLayout {
                 if (overScrollBy(0, deltaY, 0, mScrollY, 0, range, 0, mOverscrollDistance, true)) mVelocityTracker.clear();
                 final int pulledToY = oldY + deltaY;
                 if (range > 0) {
-                    if (pulledToY < 0) { mEdgeGlowTop.onPull((float) deltaY / getHeight(), ev.getX(activePointerIndex) / getWidth()); if (!mEdgeGlowBottom.isFinished()) mEdgeGlowBottom.onRelease(); }
+                    if (pulledToY < 0) { mEdgeGlowTop.onPull(-(float) deltaY / getHeight(), ev.getX(activePointerIndex) / getWidth()); if (!mEdgeGlowBottom.isFinished()) mEdgeGlowBottom.onRelease(); }
                     else if (pulledToY > range) { mEdgeGlowBottom.onPull((float) deltaY / getHeight(), 1.f - ev.getX(activePointerIndex) / getWidth()); if (!mEdgeGlowTop.isFinished()) mEdgeGlowTop.onRelease(); }
                     if (!mEdgeGlowTop.isFinished() || !mEdgeGlowBottom.isFinished()) postInvalidateOnAnimation();
                 }
@@ -322,7 +322,14 @@ public class ScrollView extends FrameLayout {
         }
     }
     @Override public void draw(Canvas canvas) {
+        float stretch = mEdgeGlowTop.huskStretchAmount() - mEdgeGlowBottom.huskStretchAmount();
+        int stretched = EdgeEffect.huskBeginStretch(canvas, this, 0, stretch);
         super.draw(canvas);
+        if (stretched >= 0) {
+            canvas.restoreToCount(stretched);
+            postInvalidateOnAnimation();
+            return;
+        }
         final int scrollY = mScrollY;
         if (!mEdgeGlowTop.isFinished()) { final int restoreCount = canvas.save(); int width = getWidth() - mPaddingLeft - mPaddingRight; canvas.translate(mPaddingLeft, Math.min(0, scrollY)); mEdgeGlowTop.setSize(width, getHeight()); if (mEdgeGlowTop.draw(canvas)) postInvalidateOnAnimation(); canvas.restoreToCount(restoreCount); }
         if (!mEdgeGlowBottom.isFinished()) { final int restoreCount = canvas.save(); int width = getWidth() - mPaddingLeft - mPaddingRight, height = getHeight(); canvas.translate(-width + mPaddingLeft, Math.max(getScrollRange(), scrollY) + height); canvas.rotate(180, width, 0); mEdgeGlowBottom.setSize(width, height); if (mEdgeGlowBottom.draw(canvas)) postInvalidateOnAnimation(); canvas.restoreToCount(restoreCount); }

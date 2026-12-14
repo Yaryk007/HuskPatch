@@ -197,6 +197,7 @@ public class EGL14 {
     public static boolean eglQueryContext(EGLDisplay dpy, EGLContext c, int attr, int[] value, int off) { int[] v = new int[1]; boolean ok = E.eglQueryContext(d(dpy), ctx(c), attr, v); value[off] = v[0]; return ok; }
     public static boolean eglWaitGL() { return E.eglWaitGL(); }
     public static boolean eglWaitNative(int engine) { return true; }
+    static boolean huskPresentationTime(EGLSurface surface, long ns) { return E.eglPresentationTimeANDROID(s(surface), ns); }
     public static boolean eglSwapBuffers(EGLDisplay dpy, EGLSurface s) { return E.eglSwapBuffers(d(dpy), s(s)); }
     public static boolean eglCopyBuffers(EGLDisplay dpy, EGLSurface s, int target) { return true; }
 }

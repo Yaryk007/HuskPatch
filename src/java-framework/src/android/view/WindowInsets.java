@@ -52,9 +52,18 @@ public final class WindowInsets {
     public WindowInsets consumeSystemWindowInsets() { WindowInsets i = new WindowInsets(mSystem, mIme, true); i.mCutout = mCutout; i.mCutoutConsumed = mCutoutConsumed; return i; }
     public WindowInsets consumeStableInsets() { return this; }
     public WindowInsets consumeDisplayCutout() { WindowInsets i = new WindowInsets(this); i.mCutout = null; i.mCutoutConsumed = true; return i; }
-    public WindowInsets replaceSystemWindowInsets(int l, int t, int r, int b) { WindowInsets i = new WindowInsets(Insets.of(l, t, r, b), Insets.NONE, false); i.mCutout = mCutout; i.mCutoutConsumed = mCutoutConsumed; return i; }
+    public WindowInsets replaceSystemWindowInsets(int l, int t, int r, int b) { WindowInsets i = new WindowInsets(Insets.of(l, t, r, b), mIme, false); i.mCutout = mCutout; i.mCutoutConsumed = mCutoutConsumed; return i; }
     public WindowInsets replaceSystemWindowInsets(Rect r) { return replaceSystemWindowInsets(r.left, r.top, r.right, r.bottom); }
-    public WindowInsets inset(int l, int t, int r, int b) { return replaceSystemWindowInsets(Math.max(0, getSystemWindowInsetLeft() - l), Math.max(0, getSystemWindowInsetTop() - t), Math.max(0, getSystemWindowInsetRight() - r), Math.max(0, getSystemWindowInsetBottom() - b)); }
+    private static Insets subtract(Insets i, int l, int t, int r, int b) {
+        return Insets.of(Math.max(0, i.left - l), Math.max(0, i.top - t),
+            Math.max(0, i.right - r), Math.max(0, i.bottom - b));
+    }
+    public WindowInsets inset(int l, int t, int r, int b) {
+        WindowInsets result = new WindowInsets(subtract(mSystem, l, t, r, b), subtract(mIme, l, t, r, b), mConsumed);
+        result.mCutout = mCutout;
+        result.mCutoutConsumed = mCutoutConsumed;
+        return result;
+    }
     public WindowInsets inset(Insets i) { return inset(i.left, i.top, i.right, i.bottom); }
     public Insets getInsets(int types) {
         if (mConsumed) return Insets.NONE;

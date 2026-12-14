@@ -273,7 +273,7 @@ public abstract class ViewGroup extends View implements ViewParent, ViewManager 
     @Override public void dispatchSystemUiVisibilityChanged(int v) { super.dispatchSystemUiVisibilityChanged(v); for (int i = 0; i < mChildrenCount; i++) mChildren[i].dispatchSystemUiVisibilityChanged(v); }
     @Override public WindowInsets dispatchApplyWindowInsets(WindowInsets in) {
         WindowInsets r = super.dispatchApplyWindowInsets(in);
-        if (!r.isConsumed()) for (int i = 0; i < mChildrenCount; i++) { r = mChildren[i].dispatchApplyWindowInsets(r); if (r.isConsumed()) break; }
+        if (!r.isConsumed()) for (int i = 0; i < mChildrenCount; i++) mChildren[i].dispatchApplyWindowInsets(r);
         return r;
     }
     void onChildVisibilityChanged(View child, int old, int now) {}

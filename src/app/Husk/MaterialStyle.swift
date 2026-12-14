@@ -10,7 +10,6 @@ import UIKit
 ///   wallpaper. Pages sit on a faintly tinted surface, and cards on surface containers one step up.
 /// - Shape: Material 3 Expressive's large, soft corners (28 pt cards) and pill-shaped buttons.
 /// - Controls: Material's switch, a wide track whose thumb grows and shows a check when on.
-/// - Type: the rounded system face, the nearest the phone has to Google Sans Flex.
 ///
 /// Everything goes through `Theme`, the card and button styles and the root of the view tree, so a screen
 /// that draws with those follows the setting without knowing about it.
@@ -168,8 +167,8 @@ enum Material3 {
         nav.backgroundColor = surface
         nav.shadowColor = .clear
         // Material's top app bar titles are regular weight, not bold: titleLarge (22) and headlineMedium (28) for the large one.
-        nav.titleTextAttributes = [.foregroundColor: onSurface, .font: rounded(22, .regular)]
-        nav.largeTitleTextAttributes = [.foregroundColor: onSurface, .font: rounded(32, .regular)]
+        nav.titleTextAttributes = [.foregroundColor: onSurface, .font: UIFont.systemFont(ofSize: 22)]
+        nav.largeTitleTextAttributes = [.foregroundColor: onSurface, .font: UIFont.systemFont(ofSize: 32)]
         // Material 3 Expressive's back button: an arrow in a tonal circle, with no "Back" text beside it.
         let back = backButtonImage()
         nav.setBackIndicatorImage(back, transitionMaskImage: back.withRenderingMode(.alwaysTemplate))
@@ -185,14 +184,9 @@ enum Material3 {
         let seg = UISegmentedControl.appearance()
         seg.selectedSegmentTintColor = secondaryContainer
         seg.backgroundColor = surfaceContainer
-        seg.setTitleTextAttributes([.foregroundColor: onSurfaceVariant, .font: rounded(14, .medium)], for: .normal)
-        seg.setTitleTextAttributes([.foregroundColor: onSurface, .font: rounded(14, .semibold)], for: .selected)
+        seg.setTitleTextAttributes([.foregroundColor: onSurfaceVariant, .font: UIFont.systemFont(ofSize: 14, weight: .medium)], for: .normal)
+        seg.setTitleTextAttributes([.foregroundColor: onSurface, .font: UIFont.systemFont(ofSize: 14, weight: .semibold)], for: .selected)
         UISlider.appearance().minimumTrackTintColor = primary
-    }
-
-    private static func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
-        let base = UIFont.systemFont(ofSize: size, weight: weight)
-        return base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
     }
 
     /// The back button: a 40-point secondary-container circle with Material's arrow_back in it, in light and dark.
@@ -244,17 +238,13 @@ struct Material3Colors<Content: View>: View {
     }
 }
 
-/// Applied once at the root: the switch style and the rounded face, when the Android 16 style is on.
+/// Applied once at the root: the switch style, when the Android 16 style is on.
 struct Material3Root: ViewModifier {
     @AppStorage(Material3.key) private var on = false
 
     func body(content: Content) -> some View {
         if on {
-            if #available(iOS 16.1, *) {
-                Material3Colors { content.toggleStyle(Material3SwitchStyle()).fontDesign(.rounded) }
-            } else {
-                Material3Colors { content.toggleStyle(Material3SwitchStyle()) }
-            }
+            Material3Colors { content.toggleStyle(Material3SwitchStyle()) }
         } else {
             content
         }
@@ -315,7 +305,7 @@ struct Material3NavigationBar: View {
                 }
                 .frame(height: 32)
                 Text(title)
-                    .font(.system(size: 12, weight: selected ? .bold : .medium, design: .rounded))
+                    .font(.system(size: 12, weight: selected ? .bold : .medium))
                     .foregroundStyle(Color(uiColor: selected ? Material3.onSurface : Material3.onSurfaceVariant))
             }
             .frame(maxWidth: .infinity)
@@ -368,7 +358,7 @@ struct Material3SearchBar: View {
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             TextField(prompt, text: $text)
-                .font(.system(size: 16, design: .rounded))
+                .font(.system(size: 16))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

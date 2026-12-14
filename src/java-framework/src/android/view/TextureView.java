@@ -25,7 +25,8 @@ public class TextureView extends View {
     private final Matrix mMatrix = new Matrix();
     private Paint mLayerPaint;
     private final Paint mPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private Bitmap mShown;
+    private long mShown = -1;
+    private final Rect mDestination = new Rect();
     private Surface mCanvasSurface;
     public TextureView(android.content.Context c) { super(c); }
     public TextureView(android.content.Context c, android.util.AttributeSet a) { super(c, a); }
@@ -37,8 +38,8 @@ public class TextureView extends View {
         if (t == null) throw new NullPointerException("surfaceTexture must not be null");
         if (t == mTexture) return;
         if (t.isReleased()) throw new IllegalArgumentException("Cannot setSurfaceTexture to a released SurfaceTexture");
-        if (mTexture != null) mTexture.huskView = null;
-        mTexture = t; t.huskView = this;
+        if (mTexture != null) mTexture.huskSetView(null);
+        mTexture = t; t.huskSetView(this); mShown = -1;
         if (getWidth() > 0 && getHeight() > 0) t.setDefaultBufferSize(getWidth(), getHeight());
         mAvailable = isAttachedToWindow() && getWidth() > 0;
         invalidate();
@@ -59,7 +60,7 @@ public class TextureView extends View {
     private void ensureTexture() {
         int w = getWidth(), h = getHeight();
         if (!isAttachedToWindow() || w <= 0 || h <= 0) return;
-        if (mTexture == null) { mTexture = new SurfaceTexture(false); mTexture.huskView = this; }
+        if (mTexture == null) { mTexture = new SurfaceTexture(false); mTexture.huskSetView(this); }
         if (!mAvailable) {
             mAvailable = true;
             int[] sz = mTexture.huskSize();
@@ -80,29 +81,36 @@ public class TextureView extends View {
         if (mTexture != null && mAvailable) {
             mAvailable = false;
             boolean release = mListener == null || mListener.onSurfaceTextureDestroyed(mTexture);
-            if (release) { mTexture.release(); mTexture.huskView = null; mTexture = null; }
+            if (release) mTexture.release();
+            mTexture.huskSetView(null);
+            mTexture = null;
         }
         if (mCanvasSurface != null) { mCanvasSurface.release(); mCanvasSurface = null; }
-        mShown = null;
+        mShown = -1;
     }
     @Override public void draw(Canvas c) {
         super.draw(c);
         SurfaceTexture t = mTexture;
-        Bitmap f = t != null ? t.huskFront() : null;
-        if (f != null) {
-            if (f != mShown) { mShown = f; if (mListener != null) mListener.onSurfaceTextureUpdated(t); }
+        if (t != null) {
             int save = c.save();
             c.concat(mMatrix);
-            Paint p = mLayerPaint != null ? mLayerPaint : mPaint;
-            c.drawBitmap(f, null, new Rect(0, 0, getWidth(), getHeight()), p);
+            mDestination.set(0, 0, getWidth(), getHeight());
+            long frame = t.huskDrawFront(c, mDestination, mLayerPaint != null ? mLayerPaint : mPaint);
             c.restoreToCount(save);
+            if (frame >= 0 && frame != mShown) {
+                mShown = frame;
+                if (mListener != null) mListener.onSurfaceTextureUpdated(t);
+            }
         }
     }
     public Bitmap getBitmap() { return getWidth() > 0 && getHeight() > 0 ? getBitmap(getWidth(), getHeight()) : null; }
     public Bitmap getBitmap(int w, int h) { return isAvailable() && w > 0 && h > 0 ? getBitmap(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)) : null; }
     public Bitmap getBitmap(Bitmap b) {
-        Bitmap f = mTexture != null ? mTexture.huskFront() : null;
-        if (b != null && f != null) { Canvas c = new Canvas(b); c.drawBitmap(f, null, new Rect(0, 0, b.getWidth(), b.getHeight()), mPaint); }
+        if (mTexture != null && b != null) {
+            Canvas c = new Canvas(b);
+            try { mTexture.huskDrawFront(c, new Rect(0, 0, b.getWidth(), b.getHeight()), mPaint); }
+            finally { c.huskRelease(); }
+        }
         return b;
     }
     public Canvas lockCanvas() { return lockCanvas(null); }

@@ -133,7 +133,7 @@ struct Android16Recents: View {
                     .onTapGesture { menuFor = nil; shell.back() }
                 if shell.recentApps.isEmpty {
                     Text("No recent items")
-                        .font(.system(size: 16, weight: .medium, design: .rounded))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(.white)
                 } else {
                     VStack(spacing: 22) {
@@ -144,7 +144,7 @@ struct Android16Recents: View {
                                     A16RecentCard(app: app, width: cardW, height: cardH) { menuFor = app }
                                 }
                                 Button("Clear all") { shell.clearRecents() }
-                                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                                     .padding(.horizontal, 20).frame(height: 44)
                                     .background(Color(uiColor: Material3.surfaceContainerHigh), in: Capsule())
@@ -157,7 +157,7 @@ struct Android16Recents: View {
                             if let first = shell.recentApps.first { shell.saveScreenshot(shell.snapshots[first.id]) }
                         } label: {
                             Label("Screenshot", systemImage: "viewfinder")
-                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                                 .padding(.horizontal, 20).frame(height: 44)
                                 .background(Color(uiColor: Material3.surfaceContainerHigh), in: Capsule())
@@ -174,10 +174,10 @@ struct Android16Recents: View {
                         Spacer()
                         HStack(spacing: 12) {
                             Text("To split the screen, choose another app")
-                                .font(.system(size: 15, design: .rounded))
+                                .font(.system(size: 15))
                             Spacer(minLength: 4)
                             Button("Cancel") { withAnimation(AndroidMotion.spatial) { shell.splitPicking = nil } }
-                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                .font(.system(size: 15, weight: .semibold))
                         }
                         .foregroundStyle(Color(uiColor: Material3.onPrimaryContainer))
                         .padding(.horizontal, 22).padding(.vertical, 16)
@@ -223,7 +223,7 @@ private struct A16RecentCard: View {
             Button(action: openMenu) {
                 HStack(spacing: 8) {
                     AndroidAppIcon(app: app, size: 26)
-                    Text(app.title).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1)
+                    Text(app.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
                 }
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -293,7 +293,7 @@ private struct RecentMenu: View {
         Button { close(); action() } label: {
             HStack(spacing: 16) {
                 Image(systemName: icon).font(.system(size: 17)).frame(width: 24)
-                Text(title).font(.system(size: 16, weight: .medium, design: .rounded))
+                Text(title).font(.system(size: 16, weight: .medium))
                 Spacer()
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -375,7 +375,7 @@ struct PhoneStartingView: View {
             Color.black.opacity(0.4).ignoresSafeArea()
             VStack(spacing: 18) {
                 Text("Phone is starting…")
-                    .font(.system(size: 20, weight: .regular, design: .rounded))
+                    .font(.system(size: 20, weight: .regular))
                     .foregroundStyle(.white)
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.25))
@@ -405,7 +405,7 @@ struct NotificationPermissionDialog: View {
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(Color(uiColor: Material3.primary))
                 (Text("Allow ") + Text(app.title).bold() + Text(" to send you notifications?"))
-                    .font(.system(size: 24, weight: .regular, design: .rounded))
+                    .font(.system(size: 24, weight: .regular))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                 VStack(spacing: 8) {
@@ -427,7 +427,7 @@ struct NotificationPermissionDialog: View {
             if allow { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in } }
             withAnimation(AndroidMotion.spatial) { shell.notificationPrompt = nil }
         } label: {
-            Text(title).font(.system(size: 16, weight: .semibold, design: .rounded))
+            Text(title).font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Color(uiColor: Material3.onPrimaryContainer))
                 .frame(maxWidth: .infinity).frame(height: 52)
                 .background(Color(uiColor: Material3.tone(.primary, 82)), in: Capsule())

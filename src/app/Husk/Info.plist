@@ -8,6 +8,8 @@
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).downloads.*</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).*</string>
 	</array>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<!-- HuskPatch: no Liquid Glass. iOS 26 otherwise draws the back button, search and bars as glass, which no
@@ -108,7 +110,7 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Android OS mode's media widget shows and controls what is playing in Music.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Android OS mode's Camera saves the photos you take to your library.</string>
+	<string>HuskPatch saves photos and videos you choose to add to your Photos library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>An Android app you run in HuskPatch asked for your photos and videos, and you allowed it in Android's permission dialog.</string>
 	<key>NSContactsUsageDescription</key>

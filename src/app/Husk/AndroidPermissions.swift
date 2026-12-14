@@ -693,7 +693,7 @@ private struct AndroidPermissionDialog: View {
                 .foregroundStyle(Color(uiColor: Material3.primary))
                 .padding(.bottom, 16)
             (Text("Allow ") + Text(prompter.appLabel).bold() + Text(" to \(g.question)?"))
-                .font(.system(size: 22, weight: .regular, design: .rounded))
+                .font(.system(size: 22, weight: .regular))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -701,7 +701,7 @@ private struct AndroidPermissionDialog: View {
             if location { accuracy }
             if g.ios != nil, g.ios?.status == .notDetermined {
                 Text("The iPhone will also ask about \(g.ios!.title.lowercased()) for HuskPatch.")
-                    .font(.system(size: 13, design: .rounded))
+                    .font(.system(size: 13))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     .multilineTextAlignment(.center)
                     .padding(.bottom, 16)
@@ -720,12 +720,12 @@ private struct AndroidPermissionDialog: View {
                 .foregroundStyle(Color(uiColor: Material3.primary))
                 .padding(.bottom, 16)
             Text("\(g.ios?.title ?? g.title) is turned off for HuskPatch")
-                .font(.system(size: 22, weight: .regular, design: .rounded))
+                .font(.system(size: 22, weight: .regular))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 12)
             Text("\(prompter.appLabel) was allowed on Android, but the iPhone keeps it from HuskPatch. Turn it on in iOS Settings › HuskPatch.")
-                .font(.system(size: 14, design: .rounded))
+                .font(.system(size: 14))
                 .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 24)
@@ -753,7 +753,7 @@ private struct AndroidPermissionDialog: View {
                     .overlay(Image(systemName: icon).font(.system(size: 30, weight: .medium))
                         .foregroundStyle(Color(uiColor: on ? Material3.onPrimaryContainer : Material3.onSurfaceVariant)))
                     .overlay(Circle().stroke(Color(uiColor: Material3.primary), lineWidth: on ? 3 : 0))
-                Text(title).font(.system(size: 14, weight: on ? .semibold : .regular, design: .rounded))
+                Text(title).font(.system(size: 14, weight: on ? .semibold : .regular))
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
             }
         }
@@ -765,7 +765,7 @@ private struct AndroidPermissionDialog: View {
             ForEach(Array(buttons.enumerated()), id: \.offset) { i, b in
                 Button(action: b.1) {
                     Text(b.0)
-                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Color(uiColor: Material3.onPrimaryContainer))
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(Color(uiColor: Material3.primaryContainer).opacity(0.75),
@@ -842,7 +842,7 @@ struct AndroidSettingsPage<Content: View>: View {
             .padding(.horizontal, 12)
             .frame(height: 56)
             Text(title)
-                .font(.system(size: 34, weight: .regular, design: .rounded))
+                .font(.system(size: 34, weight: .regular))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 24)
@@ -867,7 +867,7 @@ struct AndroidSettingsGroup<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             if let header {
                 Text(header)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(uiColor: Material3.primary))
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -936,7 +936,7 @@ struct AndroidAppHeader: View {
         VStack(spacing: 10) {
             AppIcon(path: icon, size: 72).clipShape(Circle())
             Text(label)
-                .font(.system(size: 24, weight: .regular, design: .rounded))
+                .font(.system(size: 24, weight: .regular))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
         }
         .frame(maxWidth: .infinity)
@@ -965,7 +965,7 @@ struct AndroidSpecialAccessPage: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "info.circle").foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 Text(access.footer + "\n\nThis is Android's permission alone: iOS has nothing like it, so only the app is told.")
-                    .font(.system(size: 14, design: .rounded))
+                    .font(.system(size: 14))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
             .padding(.horizontal, 8)

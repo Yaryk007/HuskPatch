@@ -155,7 +155,7 @@ private struct AndroidDesktopWindowView: View {
             Button { withAnimation { menu.toggle() } } label: {
                 HStack(spacing: 6) {
                     AndroidAppIcon(app: window.app, size: 20)
-                    Text(window.app.title).font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
+                    Text(window.app.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Image(systemName: menu ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .bold))
                 }
                 .padding(.leading, 6).padding(.trailing, 10).frame(height: 28)
@@ -213,7 +213,7 @@ private struct AndroidDesktopWindowView: View {
         Button { menu = false; action() } label: {
             HStack(spacing: 14) {
                 Image(systemName: icon).font(.system(size: 15)).frame(width: 22)
-                Text(title).font(.system(size: 15, weight: .medium, design: .rounded))
+                Text(title).font(.system(size: 15, weight: .medium))
                 Spacer()
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))

@@ -59,7 +59,8 @@ void husk_docs_result(int id, const char *paths)
 bool tl_docs_export(const char *path, int mode)
 {
     if (!g_export || !path) return false;
-    tl_log_line("docs: %s %s", mode == TL_DOCS_SAVE ? "save" : mode == TL_DOCS_VIEW ? "view" : "share", path);
+    tl_log_line("docs: %s %s", mode == TL_DOCS_SAVE ? "save" : mode == TL_DOCS_VIEW ? "view" :
+                mode == TL_DOCS_PHOTOS ? "save to Photos" : "share", path);
     g_export(path, mode);
     return true;
 }

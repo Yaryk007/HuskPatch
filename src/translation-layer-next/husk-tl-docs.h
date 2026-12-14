@@ -21,7 +21,7 @@ void tl_docs_pick(const char *mimes, int flags, const char *dest_dir, tl_docs_do
 
 /* Hand a file of the app's to the iPhone: TL_DOCS_SAVE asks where in Files to save it, TL_DOCS_VIEW opens it in the
  * iPhone's viewer, TL_DOCS_SHARE shows the share sheet. False when no host is registered. */
-enum { TL_DOCS_SAVE = 0, TL_DOCS_VIEW = 1, TL_DOCS_SHARE = 2 };
+enum { TL_DOCS_SAVE = 0, TL_DOCS_VIEW = 1, TL_DOCS_SHARE = 2, TL_DOCS_PHOTOS = 3 };
 bool tl_docs_export(const char *path, int mode);
 
 #endif

@@ -47,7 +47,7 @@ struct AndroidSystemUpdatesPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center, spacing: 6) {
                         LineageLogo(size: 52)
-                        Text("23.2").font(.system(size: 74, weight: .light, design: .rounded))
+                        Text("23.2").font(.system(size: 74, weight: .light))
                     }
                     Spacer(minLength: 40)
                     HStack(alignment: .top, spacing: 18) {
@@ -75,7 +75,7 @@ struct AndroidSystemUpdatesPage: View {
                     if state == .checking { ProgressView() } else { Image(systemName: "arrow.clockwise") }
                     Text(state == .checking ? "Checking for updates" : "Check for updates")
                 }
-                .font(.system(size: 17, weight: .medium, design: .rounded))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                 .frame(maxWidth: .infinity).frame(height: 56)
                 .background(Color(uiColor: Material3.surfaceContainer), in: Capsule())
@@ -85,7 +85,7 @@ struct AndroidSystemUpdatesPage: View {
 
             if lastChecked > 0 {
                 Text("Last checked: " + Date(timeIntervalSince1970: lastChecked).formatted(date: .omitted, time: .shortened))
-                    .font(.system(size: 15, design: .rounded))
+                    .font(.system(size: 15))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 14)
@@ -101,9 +101,9 @@ struct AndroidSystemUpdatesPage: View {
             VStack(spacing: 12) {
                 Image(systemName: "checkmark.seal.fill").font(.system(size: 92))
                     .foregroundStyle(Color(uiColor: Material3.tone(.primary, 80)))
-                Text("No updates available").font(.system(size: 20, weight: .bold, design: .rounded))
+                Text("No updates available").font(.system(size: 20, weight: .bold))
                 Text("New builds for this device will appear here when available.")
-                    .font(.system(size: 16, design: .rounded))
+                    .font(.system(size: 16))
                     .multilineTextAlignment(.center)
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))
@@ -111,16 +111,16 @@ struct AndroidSystemUpdatesPage: View {
             VStack(spacing: 14) {
                 Image(systemName: "arrow.down.circle.fill").font(.system(size: 80))
                     .foregroundStyle(Color(uiColor: Material3.primary))
-                Text("HuskPatch \(tag) is available").font(.system(size: 20, weight: .bold, design: .rounded))
+                Text("HuskPatch \(tag) is available").font(.system(size: 20, weight: .bold))
                 Text("You have \(Bundle.main.version). The IPA is on its release page.")
-                    .font(.system(size: 15, design: .rounded))
+                    .font(.system(size: 15))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 Button("Download") { UIApplication.shared.open(url) }.buttonStyle(.expressive(.filled))
             }
             .foregroundStyle(Color(uiColor: Material3.onSurface))
         case .failed:
             Text("Couldn't check for updates. Check your connection and try again.")
-                .font(.system(size: 15, design: .rounded))
+                .font(.system(size: 15))
                 .foregroundStyle(Color(uiColor: Material3.error))
                 .multilineTextAlignment(.center)
         default:
@@ -130,15 +130,15 @@ struct AndroidSystemUpdatesPage: View {
 
     private func info(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.system(size: 14, design: .rounded)).opacity(0.85)
-            Text(value).font(.system(size: 18, design: .rounded))
+            Text(label).font(.system(size: 14)).opacity(0.85)
+            Text(value).font(.system(size: 18))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func link(_ title: String, _ url: String) -> some View {
         Button { if let u = URL(string: url) { UIApplication.shared.open(u) } } label: {
-            Text(title).font(.system(size: 16, weight: .semibold, design: .rounded))
+            Text(title).font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
                 .frame(maxWidth: .infinity).frame(height: 52)
         }

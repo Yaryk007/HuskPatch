@@ -3,26 +3,34 @@ package android.view;
 /** Velocity from the last 100 ms of each pointer's moves, by least squares on a line. */
 public final class VelocityTracker {
     private static final int N = 20;
-    private final android.util.SparseArray<float[]> mHist = new android.util.SparseArray<>();   /* per pointer: ring of (t, x, y) */
-    private final android.util.SparseIntArray mCount = new android.util.SparseIntArray();
+    private static final class History {
+        final long[] times = new long[N];
+        final float[] xs = new float[N], ys = new float[N];
+        int count;
+    }
+    private final android.util.SparseArray<History> mHist = new android.util.SparseArray<>();
     private final android.util.SparseArray<float[]> mVel = new android.util.SparseArray<>();
     private int mActive = -1;
     private VelocityTracker() {}
     public static VelocityTracker obtain() { return new VelocityTracker(); }
     public void recycle() { clear(); }
-    public void clear() { mHist.clear(); mCount.clear(); mVel.clear(); }
+    public void clear() { mHist.clear(); mVel.clear(); mActive = -1; }
     public void addMovement(MotionEvent e) {
         int am = e.getActionMasked();
-        if (am == MotionEvent.ACTION_DOWN) clear();
-        float t = e.getEventTime();
+        if (am == MotionEvent.ACTION_DOWN || am == MotionEvent.ACTION_CANCEL) clear();
+        if (am == MotionEvent.ACTION_CANCEL) return;
+        if (am == MotionEvent.ACTION_POINTER_DOWN) mHist.remove(e.getPointerId(e.getActionIndex()));
+        long t = e.getEventTime();
         for (int i = 0; i < e.getPointerCount(); i++) {
             int id = e.getPointerId(i);
-            float[] h = mHist.get(id);
-            if (h == null) { h = new float[N * 3]; mHist.put(id, h); }
-            int c = mCount.get(id);
-            int k = (c % N) * 3;
-            h[k] = t; h[k + 1] = e.getRawX(i); h[k + 2] = e.getRawY(i);
-            mCount.put(id, c + 1);
+            History h = mHist.get(id);
+            if (h == null) { h = new History(); mHist.put(id, h); }
+            int last = (h.count + N - 1) % N;
+            if (h.count > 0 && (t < h.times[last] || t - h.times[last] > 40)) h.count = 0;
+            int k = h.count > 0 && t == h.times[last] ? last : h.count++ % N;
+            h.times[k] = t;
+            h.xs[k] = e.getRawX(i);
+            h.ys[k] = e.getRawY(i);
         }
         mActive = e.getPointerId(0);
     }
@@ -30,15 +38,17 @@ public final class VelocityTracker {
     public void computeCurrentVelocity(int units, float max) {
         mVel.clear();
         for (int p = 0; p < mHist.size(); p++) {
-            int id = mHist.keyAt(p); float[] h = mHist.valueAt(p); int c = mCount.get(id), n = Math.min(c, N);
+            int id = mHist.keyAt(p);
+            History h = mHist.valueAt(p);
+            int c = h.count, n = Math.min(c, N);
             if (n < 2) { mVel.put(id, new float[] { 0, 0 }); continue; }
-            float tl = h[((c - 1) % N) * 3];
+            long tl = h.times[(c - 1) % N];
             double st = 0, sx = 0, sy = 0, stt = 0, stx = 0, sty = 0; int m = 0;
             for (int j = 0; j < n; j++) {
-                int k = ((c - 1 - j) % N) * 3;
-                float dt = h[k] - tl;
+                int k = (c - 1 - j) % N;
+                double dt = h.times[k] - tl;
                 if (dt < -100) break;
-                st += dt; sx += h[k + 1]; sy += h[k + 2]; stt += dt * dt; stx += dt * h[k + 1]; sty += dt * h[k + 2]; m++;
+                st += dt; sx += h.xs[k]; sy += h.ys[k]; stt += dt * dt; stx += dt * h.xs[k]; sty += dt * h.ys[k]; m++;
             }
             double den = m * stt - st * st;
             float vx = 0, vy = 0;

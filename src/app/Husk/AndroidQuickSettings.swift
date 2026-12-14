@@ -48,7 +48,7 @@ struct AndroidSquashStyle: ButtonStyle {
 struct AndroidPillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 14, weight: .semibold, design: .rounded))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Color(uiColor: Material3.onSurface))
             .padding(.horizontal, 16).padding(.vertical, 9)
             .background(Color(uiColor: Material3.surfaceContainerHighest), in: Capsule())
@@ -75,11 +75,11 @@ struct AndroidAlertDialog: View {
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(Color(uiColor: Material3.primary))
                 Text(title)
-                    .font(.system(size: 24, weight: .regular, design: .rounded))
+                    .font(.system(size: 24, weight: .regular))
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                     .multilineTextAlignment(.center)
                 Text(message)
-                    .font(.system(size: 14, design: .rounded))
+                    .font(.system(size: 14))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack {
@@ -124,17 +124,17 @@ struct AndroidNotificationBubble: View {
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(note.app).font(.system(size: 13, weight: .semibold, design: .rounded))
-                    Text("· " + age(note.date)).font(.system(size: 13, design: .rounded))
+                    Text(note.app).font(.system(size: 13, weight: .semibold))
+                    Text("· " + age(note.date)).font(.system(size: 13))
                         .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                 }
                 .foregroundStyle(Color(uiColor: Material3.onSurface))
-                Text(note.title).font(.system(size: 14, weight: .medium, design: .rounded))
+                Text(note.title).font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Color(uiColor: Material3.onSurface))
                     .lineLimit(1)
                     .opacity(note.title.isEmpty ? 0 : 1)
                     .frame(height: note.title.isEmpty ? 0 : nil)
-                Text(note.text).font(.system(size: 14, design: .rounded))
+                Text(note.text).font(.system(size: 14))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
                     .lineLimit(expanded ? nil : 1)
             }

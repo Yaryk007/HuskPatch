@@ -204,7 +204,7 @@ struct AndroidDeveloperOptions: View {
 
             section("Drawing")
             VStack(alignment: .leading, spacing: 8) {
-                Text("Animator duration scale").font(.system(size: 16, design: .rounded))
+                Text("Animator duration scale").font(.system(size: 16))
                 Picker("Animator duration scale", selection: $scale) {
                     ForEach(AndroidDev.scales, id: \.self) { s in Text(AndroidDev.scaleTitle(s)).tag(s) }
                 }
@@ -225,7 +225,7 @@ struct AndroidDeveloperOptions: View {
 
     private func section(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Color(uiColor: Material3.primary))
             .padding(.top, 4)
     }
@@ -233,8 +233,8 @@ struct AndroidDeveloperOptions: View {
     private func row(_ title: String, _ caption: String, _ value: Binding<Bool>) -> some View {
         Toggle(isOn: value) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16, design: .rounded))
-                Text(caption).font(.system(size: 13, design: .rounded))
+                Text(title).font(.system(size: 16))
+                Text(caption).font(.system(size: 13))
                     .foregroundStyle(Color(uiColor: Material3.onSurfaceVariant))
             }
         }

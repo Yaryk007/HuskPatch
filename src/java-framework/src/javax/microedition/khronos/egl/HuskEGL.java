@@ -10,8 +10,9 @@ final class HuskEGL implements EGL11 {
     static final class Config extends EGLConfig {}
     static final class Surface extends EGLSurface {
         long handle; int w, h; android.view.SurfaceView view;
-        android.graphics.SurfaceTexture texture;           /* a TextureView's: each swap reads the frame back into it */
-        java.nio.ByteBuffer pixels; android.graphics.Bitmap frame;
+        android.view.Surface encoder;
+        long timestampNs = -1;
+        android.graphics.SurfaceTexture texture;
     }
     static final class Context extends EGLContext {
         long handle; int version;
@@ -33,6 +34,7 @@ final class HuskEGL implements EGL11 {
         case EGL_RED_SIZE: case EGL_GREEN_SIZE: case EGL_BLUE_SIZE: case EGL_ALPHA_SIZE: v = 8; break;
         case EGL_DEPTH_SIZE: v = 24; break; case EGL_STENCIL_SIZE: v = 8; break; case EGL_BUFFER_SIZE: v = 32; break;
         case EGL_RENDERABLE_TYPE: v = 1 | 4 | 64; break; case EGL_SURFACE_TYPE: v = EGL_WINDOW_BIT | EGL_PBUFFER_BIT; break;
+        case 0x3142: v = 1; break; // EGL_RECORDABLE_ANDROID
         case EGL_CONFIG_ID: v = 1; break; case EGL_NATIVE_VISUAL_ID: v = 1; break; case EGL_CONFIG_CAVEAT: v = EGL_NONE; break;
         case EGL_SAMPLES: case EGL_SAMPLE_BUFFERS: v = 0; break; case 0x3042 /* CONFORMANT */: v = 1 | 4 | 64; break;
         default: v = 0;
@@ -70,6 +72,18 @@ final class HuskEGL implements EGL11 {
         return null;
     }
     public EGLSurface eglCreateWindowSurface(EGLDisplay d, EGLConfig c, Object w, int[] attribs) {
+        if (w instanceof android.view.Surface) {
+            android.view.Surface target = (android.view.Surface) w;
+            int[] size = target.huskEncoderSize();
+            if (size != null) {
+                if (!target.isValid()) { err(EGL_BAD_NATIVE_WINDOW); return EGL_NO_SURFACE; }
+                long handle = husk.EGLNative.createSurface(size[0], size[1]);
+                if (handle == 0) { err(EGL_BAD_ALLOC); return EGL_NO_SURFACE; }
+                Surface surface = new Surface();
+                surface.handle = handle; surface.w = size[0]; surface.h = size[1]; surface.encoder = target;
+                return surface;
+            }
+        }
         android.graphics.SurfaceTexture tex = textureOf(w);
         if (tex != null) {
             int[] sz = tex.huskSize();
@@ -111,7 +125,15 @@ final class HuskEGL implements EGL11 {
         return ok;
     }
     public boolean eglSwapBuffers(EGLDisplay d, EGLSurface s) {
-        if (s instanceof Surface && ((Surface) s).texture != null && ((Surface) s).handle != 0) return readBack((Surface) s);
+        if (s instanceof Surface && ((Surface) s).encoder != null) {
+            Surface target = (Surface) s;
+            Object[] current = sCurrent.get();
+            if (target.handle == 0 || current == null || current[1] != target) return err(EGL_BAD_SURFACE);
+            if (!target.encoder.huskSubmitFrame(target.timestampNs)) return err(EGL_BAD_ACCESS);
+            target.timestampNs = -1;
+            return true;
+        }
+        if (s instanceof Surface && ((Surface) s).texture != null && ((Surface) s).handle != 0) return ((Surface) s).texture.huskCaptureGL(((Surface) s).w, ((Surface) s).h);
         if (render() || !(s instanceof Surface) || ((Surface) s).handle == 0) return true;
         Surface su = (Surface) s;
         Object[] cur = sCurrent.get();
@@ -125,8 +147,13 @@ final class HuskEGL implements EGL11 {
         }
         return husk.EGLNative.swap(su.handle, ch, x, y, w, h);
     }
+    public boolean eglPresentationTimeANDROID(EGLSurface s, long ns) {
+        if (!(s instanceof Surface) || ((Surface) s).handle == 0) return err(EGL_BAD_SURFACE);
+        ((Surface) s).timestampNs = ns;
+        return true;
+    }
     public int eglGetError() { Integer e = sError.get(); sError.set(EGL_SUCCESS); return e == null ? EGL_SUCCESS : e; }
-    public String eglQueryString(EGLDisplay d, int name) { return name == EGL_VENDOR ? "Husk" : name == EGL_VERSION ? "1.4 Husk" : name == EGL_EXTENSIONS ? "EGL_KHR_surfaceless_context EGL_KHR_create_context" : ""; }
+    public String eglQueryString(EGLDisplay d, int name) { return name == EGL_VENDOR ? "Husk" : name == EGL_VERSION ? "1.4 Husk" : name == EGL_EXTENSIONS ? "EGL_KHR_surfaceless_context EGL_KHR_create_context EGL_ANDROID_recordable EGL_ANDROID_presentation_time" : ""; }
     public boolean eglQuerySurface(EGLDisplay d, EGLSurface s, int attr, int[] value) {
         int w = husk.Native.screenWidth(), h = husk.Native.screenHeight();
         if (s instanceof Surface && ((Surface) s).handle != 0) { w = ((Surface) s).w; h = ((Surface) s).h; }
@@ -138,22 +165,4 @@ final class HuskEGL implements EGL11 {
     public boolean eglWaitNative(int engine, Object bindTarget) { return true; }
     public boolean eglCopyBuffers(EGLDisplay d, EGLSurface s, Object target) { return true; }
     public EGLSurface eglCreatePixmapSurface(EGLDisplay d, EGLConfig c, Object pixmap, int[] attribs) { return EGL_NO_SURFACE; }
-    /* a TextureView's frame: read back while its context is current, flipped (GL rows run bottom-up), and posted to the texture */
-    private static boolean readBack(Surface su) {
-        int w = su.w, h = su.h;
-        if (su.pixels == null || su.pixels.capacity() != w * h * 4) su.pixels = java.nio.ByteBuffer.allocateDirect(w * h * 4).order(java.nio.ByteOrder.nativeOrder());
-        su.pixels.clear();
-        android.opengl.GLES20.glReadPixels(0, 0, w, h, android.opengl.GLES20.GL_RGBA, android.opengl.GLES20.GL_UNSIGNED_BYTE, su.pixels);
-        su.pixels.rewind();
-        if (su.frame == null || su.frame.getWidth() != w || su.frame.getHeight() != h) su.frame = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
-        su.frame.copyPixelsFromBuffer(su.pixels);
-        android.graphics.Canvas c = su.texture.huskLock(null);
-        if (c == null) return true;
-        try {
-            c.save(); c.scale(1, -1, c.getWidth() / 2f, c.getHeight() / 2f);
-            c.drawBitmap(su.frame, null, new android.graphics.Rect(0, 0, c.getWidth(), c.getHeight()), null);
-            c.restore();
-        } finally { su.texture.huskPost(c); }
-        return true;
-    }
 }

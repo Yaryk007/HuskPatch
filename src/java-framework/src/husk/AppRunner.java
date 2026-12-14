@@ -337,12 +337,13 @@ public final class AppRunner {
     }
 
     // ---- input from Husk
-    /** events: [n, then n x (phase, id, xbits, ybits)] -- phase 0 down, 1 move, 2 up, 3 cancel; 4 key (id = code, x = down); 5 back; 6 host pause (id 1) / resume (0); 7 text waiting; 8 insets changed; 9 web view events waiting; 10 screen resized, 11 permissions answered (id = request, x = granted mask, raw), 12 a file picker closed (id = pick, x = 1 picked, raw) (HuskPatch) */
+    /** Events carry phase, id, two payload words and a monotonic millisecond timestamp (low word first). */
     private static void deliver(int[] ev) {
         int n = ev[0];
         for (int k = 0; k < n; k++) {
-            int phase = ev[1 + 4 * k], id = ev[2 + 4 * k];
-            float x = Float.intBitsToFloat(ev[3 + 4 * k]), y = Float.intBitsToFloat(ev[4 + 4 * k]);
+            int start = 1 + 6 * k;
+            int phase = ev[start], id = ev[start + 1], xBits = ev[start + 2];
+            long eventTime = (long) ev[start + 5] << 32 | (ev[start + 4] & 0xffffffffL);
             try {
                 if (phase == 5) { back(); continue; }
                 if (phase == 6) { hostPause(id != 0); continue; }
@@ -350,15 +351,14 @@ public final class AppRunner {
                 if (phase == 8) { applyInsets(); continue; }
                 if (phase == 9) { Web.deliver(); continue; }
                 if (phase == 10) { ViewRoot.screenResized(); continue; }
-                if (phase == 11) { Permissions.deliver(id, ev[3 + 4 * k]); continue; }
-                if (phase == 12) { Documents.deliver(id, ev[3 + 4 * k] != 0); continue; }
+                if (phase == 11) { Permissions.deliver(id, xBits); continue; }
+                if (phase == 12) { Documents.deliver(id, xBits != 0); continue; }
                 if (phase == 4) {
-                    long t = SystemClock.uptimeMillis();
-                    KeyEvent ke = new KeyEvent(t, t, ev[3 + 4 * k] != 0 ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, id, 0);
+                    KeyEvent ke = new KeyEvent(eventTime, eventTime, xBits != 0 ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, id, 0);
                     if (!InputMethods.key(ke)) ViewRootDispatch.key(ke);
                     continue;
                 }
-                touch(phase, id, x, y);
+                touch(phase, id, Float.intBitsToFloat(xBits), Float.intBitsToFloat(ev[start + 3]), eventTime);
             } catch (RuntimeException e) {
                 android.util.Log.e("Husk", "input threw", e);
                 throw e;
@@ -389,8 +389,9 @@ public final class AppRunner {
         if (pause) { if (a.isResumedHusk()) a.huskPause(); }
         else if (!a.isResumedHusk()) a.huskResume();
     }
-    private static void touch(int phase, int id, float x, float y) {
-        long now = SystemClock.uptimeMillis();
+    private static long lastTouchTime;
+    private static void touch(int phase, int id, float x, float y, long eventTime) {
+        long now = down == 0 ? eventTime : Math.max(lastTouchTime, eventTime);
         int idx = -1;
         for (int i = 0; i < down; i++) if (ids[i] == id) idx = i;
         int action;
@@ -409,6 +410,7 @@ public final class AppRunner {
             action = phase == 3 ? MotionEvent.ACTION_CANCEL : down == 1 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_POINTER_UP | (idx << 8);
         }
         MotionEvent e = MotionEvent.huskObtain(downTime, now, action, down, java.util.Arrays.copyOf(ids, down), java.util.Arrays.copyOf(xs, down), java.util.Arrays.copyOf(ys, down));
+        lastTouchTime = now;
         ViewRoot.dispatchTouch(e);
         if (phase >= 2) {
             for (int i = idx; i + 1 < down; i++) { ids[i] = ids[i + 1]; xs[i] = xs[i + 1]; ys[i] = ys[i + 1]; }

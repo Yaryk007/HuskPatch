@@ -709,8 +709,13 @@ void husk_unity_perf_snapshot(husk_unity_perf *out)
 }
 void husk_unity_touch(int phase, int id, float x, float y)
 {
+    husk_unity_touch_at(phase, id, x, y, 0);
+}
+
+void husk_unity_touch_at(int phase, int id, float x, float y, double age_seconds)
+{
     if (atomic_load(&A.state) != HUSK_UNITY_RUNNING) return;
-    if (A.engine == ENGINE_JAVA) tl_javaapp_touch(phase, id, x, y);
+    if (A.engine == ENGINE_JAVA) tl_javaapp_touch_at(phase, id, x, y, age_seconds);
     else if (A.engine == ENGINE_GAMEMAKER) tl_gm_touch(phase, id, x, y);
     else if (A.engine == ENGINE_FLUTTER) tl_flutter_touch(phase, id, x, y);
     else if (A.engine == ENGINE_GODOT) tl_godot_touch(phase, id, x, y);
